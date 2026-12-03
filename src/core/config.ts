@@ -98,6 +98,8 @@ export type SiteConfig = {
   schedule: ReportSchedule;
   gateLabels: string[];
   configVersion: string;
+  /** First service date tracked for coverage. null → the first week that has any intake (pilot default). */
+  coverageStartDate: string | null;
 };
 
 export const DEFAULT_SITE_CONFIG: SiteConfig = {
@@ -134,6 +136,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   },
   schedule: { weekStartsOn: 1, weeklyRunWeekday: 1, weeklyRunTime: '13:00', dailyAutoPublish: false, staleSyncMinutes: 120, catchUpWeeks: 4 },
   gateLabels: ['Gate 1 (example label)', 'Gate 2 (example label)'],
+  coverageStartDate: null,
 };
 
 export function shiftDefFor(cfg: SiteConfig, rosterVersion: string, type: ShiftType): ShiftDef | undefined {

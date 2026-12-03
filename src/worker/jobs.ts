@@ -6,7 +6,7 @@ import { addDays, weekStartFor } from '../core/roster';
 import { dispatchOutbox, enqueueAckReminders } from '../adapters/notify/outbox';
 import { readImportFile } from '../adapters/import/import';
 import { ingest, audit } from '../store/pipeline';
-import { evaluateCoverageExceptions } from '../store/snapshot';
+import { evaluateCoverageExceptions, goLiveDate } from '../store/snapshot';
 import { latestPublication, publishPeriod, scheduledRunUtc, type PublishResult } from '../store/publish';
 import { getHeartbeat, getSync, setHeartbeat, setSync, type Heartbeat } from '../store/state';
 import { APP_VERSION, type Runtime } from './runtime';
@@ -93,7 +93,8 @@ export async function runCycle(rt: Runtime, opts: { now?: () => string; holder?:
 
   const publications: CycleReport['publications'] = [];
   // Go-live: never publish periods before the first week that has any intake (no back-filled empty weeks).
-  const first = (rt.db.prepare('SELECT min(week_start) w FROM shift_reports WHERE week_start IS NOT NULL').get() as any)?.w as string | null;
+  const live = goLiveDate(rt.db, rt.site);
+  const first = live ? weekStartFor(live, rt.site.schedule.weekStartsOn) : null;
   for (let p = lookbackStart; p <= today; p = addDays(p, 7)) {
     if (!first || p < first) continue;
     if (now() < scheduledRunUtc(rt.site, p)) continue;

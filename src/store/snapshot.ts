@@ -119,7 +119,9 @@ export function snapshotAndFacts(db: DB, cfg: SiteConfig, cadence: 'weekly' | 'd
  */
 export function evaluateCoverageExceptions(db: DB, cfg: SiteConfig, fromServiceDate: string, toServiceDate: string, now: Clock = systemClock): { created: number; resolved: number } {
   const t = now();
-  const slots = slotsForServiceRange(cfg, fromServiceDate, toServiceDate).filter((s) => !s.cancelled);
+  const live = goLiveDate(db, cfg);
+  if (!live) return { created: 0, resolved: 0 };
+  const slots = slotsForServiceRange(cfg, fromServiceDate < live ? live : fromServiceDate, toServiceDate).filter((s) => !s.cancelled);
   let created = 0;
   let resolved = 0;
   for (const s of slots) {
@@ -142,3 +144,10 @@ export function evaluateCoverageExceptions(db: DB, cfg: SiteConfig, fromServiceD
 }
 
 export const newId = () => randomUUID();
+
+/** Coverage is only tracked from go-live: never flag slots before the system existed. */
+export function goLiveDate(db: DB, cfg: SiteConfig): string | null {
+  if (cfg.coverageStartDate) return cfg.coverageStartDate;
+  const r = db.prepare('SELECT min(week_start) w FROM shift_reports WHERE week_start IS NOT NULL').get() as Row | undefined;
+  return (r?.w as string | null) ?? null;
+}

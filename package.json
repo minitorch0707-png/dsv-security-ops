@@ -4,7 +4,13 @@
   "description": "DSV Security Operations — shift reporting (internal pilot)",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json",
+    "build:node": "node scripts/build-node.mjs",
+    "build:renderer": "vite build",
+    "build": "npm run build:node && npm run build:renderer",
+    "start": "npm run build && electron .",
+    "worker": "node --disable-warning=ExperimentalWarning dist/worker.cjs",
+    "demo:reset": "node --disable-warning=ExperimentalWarning dist/worker.cjs --env demo seed-demo --reset"
   },
   "license": "UNLICENSED",
   "devDependencies": {
@@ -28,5 +34,6 @@
     "luxon": "^3.7.2",
     "qrcode": "^1.5.4"
   },
-  "private": "true"
+  "private": "true",
+  "main": "dist/main.cjs"
 }
