@@ -4,7 +4,7 @@ import path from 'node:path';
 
 // node:sqlite is built into Node >= 22.13 and into Electron 45 (Node 24). Loading it via
 // require keeps bundlers from trying to resolve it and avoids any native-module ABI rebuild.
-const req = createRequire(typeof __filename !== 'undefined' ? __filename : import.meta.url);
+const req = createRequire(path.join(process.cwd(), 'noop.js')); // base path is irrelevant for a builtin
 type SqliteMod = typeof import('node:sqlite');
 const { DatabaseSync } = req('node:sqlite') as SqliteMod;
 export type DB = InstanceType<SqliteMod['DatabaseSync']>;

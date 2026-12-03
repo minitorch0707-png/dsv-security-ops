@@ -79,7 +79,6 @@ describe('ingest', () => {
     const s = slot('2026-11-25', 'weekday_afternoon');
     ingest(db, cfg, envelope({ responseId: 'u1', upn: 'g@example.test', name: 'G', submittedUtc: '2026-11-25T22:00:00Z', answers: { submission_type: 'shift_update', shift_start_date: '2026-11-25', shift_type: 'weekday_afternoon', update_kind: 'routine_patrol', update_text: 'patrol ok', update_attention: 'routine' } }));
     const f = snapshotAndFacts(db, cfg, 'daily', '2026-11-25', '2026-11-26T12:00:00Z', 'demo').facts;
-    expect(f.coverage.slots ?? null).toBeNull;
     expect(f.coverage.missingSlots.map((x) => x.slotKey)).toContain(s.slotKey);
     expect(q(db, 'SELECT * FROM exceptions')).toHaveLength(0); // routine patrol → no exception
   });

@@ -161,8 +161,11 @@ export function computeFacts(s: ReportSnapshot): ReportFacts {
   } else {
     hl.push({ id: 'H-COVERAGE', priority: 2, refs: missingSlots.map((x) => x.displayId), text: `Coverage: ${c.accepted} of ${c.expected} expected shifts accepted (${c.onTime} on time, ${c.late} late)${gapBits.length ? `; ${gapBits.join(', ')}` : ''}.` });
   }
-  const recurring = patterns.find((p) => p.kind === 'recurring_check_issue');
+  const highlighted = new Set(hl.flatMap((h) => h.refs.filter((r) => r.includes('-EX-'))));
+  const recurring = patterns.find((p) => p.kind === 'recurring_check_issue' && !p.refs.some((r) => highlighted.has(r)))
+    ?? patterns.find((p) => p.kind !== 'recurring_check_issue');
   if (recurring) hl.push({ id: `H-${recurring.id}`, priority: 3, refs: recurring.refs, text: `Recurring: ${recurring.label}. ${recurring.note}` });
+  else if (c.incompleteInspections) hl.push({ id: 'H-INCOMPLETE', priority: 3, refs: incompleteInspectionSlots.map((x) => x.canonicalDisplayId ?? x.displayId), text: `${c.incompleteInspections} received report(s) include a check marked Not checked; the inspection is incomplete although the report is counted.` });
   else if (secOpenNonUrgent.length) hl.push({ id: 'H-OPEN', priority: 3, refs: secOpenNonUrgent.map((e) => e.displayId), text: `${secOpenNonUrgent.length} other open issue(s) awaiting follow-up.` });
   else if (counts.resolved) hl.push({ id: 'H-RESOLVED', priority: 3, refs: exceptions.filter((e) => e.status === 'resolved').map((e) => e.displayId), text: `${counts.resolved} issue(s) resolved this period.` });
   if (s.sync.stale) hl.unshift({ id: 'H-STALE', priority: 0, refs: [], text: `Data may be out of date: last successful sync ${s.sync.lastSuccessUtc ?? 'never'}.` });
