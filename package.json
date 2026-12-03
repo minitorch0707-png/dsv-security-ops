@@ -1,0 +1,32 @@
+{
+  "name": "dsv-security-ops",
+  "version": "0.1.0",
+  "description": "DSV Security Operations — shift reporting (internal pilot)",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^22.20.7",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@azure/msal-node": "^7.2.4",
+    "luxon": "^3.7.2",
+    "qrcode": "^1.5.4"
+  },
+  "private": "true"
+}

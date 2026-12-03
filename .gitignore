@@ -1,0 +1,21 @@
+node_modules/
+dist/
+release/
+out/
+*.sqlite
+*.sqlite-*
+*.db
+.env
+.env.*
+# operational outputs and secrets never belong in git
+data/
+reports-out/
+*.pfx
+*.pem
+*.key
+*.cer
+real-scans/
+**/*.dsv-confidential.*
+.DS_Store
+coverage/
+test-results/
