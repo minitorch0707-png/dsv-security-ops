@@ -1,0 +1,19 @@
+@or(
+  equals(outputs('Map_answers')?['check.exterior_lighting'], 'Issue found'),
+  equals(outputs('Map_answers')?['check.cctv'], 'Issue found'),
+  equals(outputs('Map_answers')?['urgency'], 'Urgent concern'),
+  equals(outputs('Map_answers')?['urgency'], 'Current outage'),
+  equals(outputs('Map_answers')?['outage_category'], 'CCTV / camera outage'),
+  equals(outputs('Map_answers')?['outage_category'], 'Exterior lighting outage'),
+  equals(outputs('Map_answers')?['outage_category'], 'Gate damage or failure'),
+  equals(outputs('Map_answers')?['outage_category'], 'Perimeter breach / fence damage'),
+  equals(outputs('Map_answers')?['outage_category'], 'Access door or lock failure'),
+  equals(outputs('Map_answers')?['outage_category'], 'Other outage'),
+  equals(outputs('Map_answers')?['update_attention'], 'Urgent or current outage'),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'CCTV / camera outage')),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'Exterior lighting outage')),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'Gate damage or failure')),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'Perimeter breach / fence damage')),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'Access door or lock failure')),
+  and(equals(outputs('Map_answers')?['update_attention'], 'Needs management attention'), equals(outputs('Map_answers')?['update_outage_category'], 'Other outage'))
+)

@@ -1,0 +1,33 @@
+name: ci
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Data guard (no real data, secrets, models or databases tracked)
+        run: node scripts/data-guard.mjs
+      - run: npm run typecheck
+      - run: npm test
+      - name: M365 kit is up to date with the schema and rules
+        run: npm run kit && git diff --exit-code -- m365/
+      - run: npm run build
+      - name: Electron E2E (synthetic demo, phone viewport)
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+          xvfb-run -a node test/e2e/desktop.e2e.mjs test-results
+        env: { DSV_OPS_DATA_DIR: ${{ runner.temp }}/dsv-ops-e2e }
+      # Screenshots are synthetic, but keep them short-lived and only on failure.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-screens, path: test-results/*.png, retention-days: 3 }

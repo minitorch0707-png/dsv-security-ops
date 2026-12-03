@@ -10,7 +10,14 @@
     "build": "npm run build:node && npm run build:renderer",
     "start": "npm run build && electron .",
     "worker": "node --disable-warning=ExperimentalWarning dist/worker.cjs",
-    "demo:reset": "node --disable-warning=ExperimentalWarning dist/worker.cjs --env demo seed-demo --reset"
+    "demo:reset": "node --disable-warning=ExperimentalWarning dist/worker.cjs --env demo seed-demo --reset",
+    "kit": "esbuild scripts/generate-m365-kit.ts --bundle --platform=node --format=cjs --outfile=dist/kit.cjs --log-level=warning && node dist/kit.cjs",
+    "samples": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs",
+    "signage": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs signage",
+    "e2e": "npm run build && node test/e2e/desktop.e2e.mjs test-results",
+    "dist:mac": "npm run build && electron-builder --mac --arm64 --publish never",
+    "dist:win": "npm run build && electron-builder --win --x64 --publish never",
+    "dist:dir": "npm run build && electron-builder --linux --dir --publish never"
   },
   "license": "UNLICENSED",
   "devDependencies": {

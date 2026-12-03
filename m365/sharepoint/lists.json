@@ -1,0 +1,408 @@
+{
+  "site": "Restricted SharePoint site owned by the security-operations group (confirm URL with DSV IT)",
+  "briefingsLibrary": {
+    "title": "DSV Security Briefings",
+    "description": "Published briefings (HTML/PDF), file name = <summaryId>-rev<N>; versioning ON; append-only by convention",
+    "permissions": "Worker app: Write. Managers: Read."
+  },
+  "lists": [
+    {
+      "title": "DSV Shift Intake",
+      "description": "Original intake written ONLY by the Power Automate intake flow. Append-only. One item per Forms response.",
+      "permissions": "Flow connection account/service identity: Contribute (add items). Worker app: Read (Sites.Selected/Lists.SelectedOperations.Selected). Managers: Read. Guards: no access.",
+      "columns": [
+        {
+          "name": "IdempotencyKey",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "unique": true,
+          "description": "tenantId|formId|responseId — unique; retries resolve to the existing item"
+        },
+        {
+          "name": "TenantId",
+          "type": "Text",
+          "required": true,
+          "description": "Pinned tenant GUID"
+        },
+        {
+          "name": "FormId",
+          "type": "Text",
+          "required": true,
+          "description": "Forms form ID (group form ID)"
+        },
+        {
+          "name": "ResponseId",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "description": "Forms response ID"
+        },
+        {
+          "name": "SchemaVersion",
+          "type": "Text",
+          "required": true,
+          "description": "Form schema version, e.g. 1.0.0"
+        },
+        {
+          "name": "ResponderUPN",
+          "type": "Text",
+          "description": "Responder email/UPN from Forms (Record name ON)"
+        },
+        {
+          "name": "ResponderName",
+          "type": "Text",
+          "description": "Display name if resolved through approved identity access"
+        },
+        {
+          "name": "SubmittedAtRaw",
+          "type": "Text",
+          "required": true,
+          "description": "Provider value exactly as received"
+        },
+        {
+          "name": "SubmittedAtUtc",
+          "type": "DateTime",
+          "required": true,
+          "indexed": true,
+          "description": "Submission instant (UTC)"
+        },
+        {
+          "name": "SubmittedAtSource",
+          "type": "Choice",
+          "required": true,
+          "choices": [
+            "forms_submitDate",
+            "flow_receipt"
+          ],
+          "description": "Provenance of SubmittedAtUtc"
+        },
+        {
+          "name": "ReceivedAtUtc",
+          "type": "DateTime",
+          "required": true,
+          "description": "Flow receipt time (utcNow at trigger)"
+        },
+        {
+          "name": "ShiftStartDate",
+          "type": "Text",
+          "description": "Guard answer, yyyy-MM-dd"
+        },
+        {
+          "name": "ShiftType",
+          "type": "Text",
+          "description": "Guard answer (label)"
+        },
+        {
+          "name": "SubmissionType",
+          "type": "Text",
+          "description": "Guard answer (label)"
+        },
+        {
+          "name": "AnswersJson",
+          "type": "Note",
+          "required": true,
+          "description": "Answers keyed by stable key (labels as given by Forms)"
+        },
+        {
+          "name": "RawJson",
+          "type": "Note",
+          "required": true,
+          "description": "Get response details body, verbatim (restricted)"
+        },
+        {
+          "name": "UrgentByRule",
+          "type": "Boolean",
+          "description": "Flow evaluation of the urgent rule set"
+        },
+        {
+          "name": "AlertState",
+          "type": "Choice",
+          "choices": [
+            "not_required",
+            "sent",
+            "failed",
+            "unknown"
+          ],
+          "description": "Cloud alert delivery state"
+        },
+        {
+          "name": "AlertAtUtc",
+          "type": "DateTime",
+          "description": "When the alert post was attempted"
+        },
+        {
+          "name": "AlertRef",
+          "type": "Text",
+          "description": "Teams message id / run id"
+        },
+        {
+          "name": "FlowRunId",
+          "type": "Text",
+          "description": "workflow().run.name for reconciliation"
+        }
+      ],
+      "views": [
+        {
+          "name": "By submitted time",
+          "fields": [
+            "ResponseId",
+            "ResponderUPN",
+            "SubmittedAtUtc",
+            "ShiftStartDate",
+            "ShiftType",
+            "SubmissionType",
+            "UrgentByRule",
+            "AlertState"
+          ]
+        },
+        {
+          "name": "Alert failures",
+          "fields": [
+            "ResponseId",
+            "SubmittedAtUtc",
+            "AlertState",
+            "FlowRunId"
+          ],
+          "query": "<Where><Eq><FieldRef Name='AlertState'/><Value Type='Choice'>failed</Value></Eq></Where>"
+        }
+      ]
+    },
+    {
+      "title": "DSV Shift Reports",
+      "description": "Canonical normalised shift records written by the worker (one item per report revision).",
+      "permissions": "Worker app: Write. Managers/reviewers: Read. Configuration admins: Full control.",
+      "columns": [
+        {
+          "name": "ReportId",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "description": "Immutable internal id"
+        },
+        {
+          "name": "DisplayId",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "description": "e.g. DSV-BRA-20261203-01"
+        },
+        {
+          "name": "Revision",
+          "type": "Number",
+          "required": true,
+          "description": "Revision number"
+        },
+        {
+          "name": "Kind",
+          "type": "Choice",
+          "choices": [
+            "start_checklist",
+            "shift_update",
+            "correction"
+          ],
+          "description": ""
+        },
+        {
+          "name": "ServiceDate",
+          "type": "Text",
+          "indexed": true,
+          "description": "yyyy-MM-dd (site)"
+        },
+        {
+          "name": "WeekStart",
+          "type": "Text",
+          "indexed": true,
+          "description": "yyyy-MM-dd"
+        },
+        {
+          "name": "ShiftType",
+          "type": "Text",
+          "description": "Stable shift code"
+        },
+        {
+          "name": "SlotKey",
+          "type": "Text",
+          "indexed": true,
+          "description": "site|serviceDate|shiftType|instance"
+        },
+        {
+          "name": "Status",
+          "type": "Text",
+          "description": "accepted / needs_review / duplicate_review / superseded / linked / pending_link"
+        },
+        {
+          "name": "Timeliness",
+          "type": "Text",
+          "description": "on_time / late / early / unassigned"
+        },
+        {
+          "name": "IntakeIdempotencyKey",
+          "type": "Text",
+          "description": "Link to the original intake item"
+        },
+        {
+          "name": "ParentDisplayId",
+          "type": "Text",
+          "description": "For updates and corrections"
+        },
+        {
+          "name": "ChecksJson",
+          "type": "Note",
+          "description": "Per-check statuses"
+        },
+        {
+          "name": "NormalizedJson",
+          "type": "Note",
+          "description": "Normalised record (restricted)"
+        }
+      ],
+      "views": [
+        {
+          "name": "By service date",
+          "fields": [
+            "DisplayId",
+            "ServiceDate",
+            "ShiftType",
+            "Status",
+            "Timeliness",
+            "Revision"
+          ]
+        }
+      ]
+    },
+    {
+      "title": "DSV Security Exceptions",
+      "description": "Exception cases and their workflow state (worker-written; manager actions from the desktop).",
+      "permissions": "Worker app: Write. Managers: Read (+ Edit if actions are taken in SharePoint).",
+      "columns": [
+        {
+          "name": "ExceptionId",
+          "type": "Text",
+          "required": true,
+          "indexed": true,
+          "description": "e.g. DSV-BRA-EX-20261124-001"
+        },
+        {
+          "name": "Kind",
+          "type": "Text",
+          "description": "security / coverage / data_quality / review"
+        },
+        {
+          "name": "Category",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "Severity",
+          "type": "Choice",
+          "choices": [
+            "urgent",
+            "high",
+            "medium",
+            "low"
+          ],
+          "description": ""
+        },
+        {
+          "name": "Status",
+          "type": "Choice",
+          "choices": [
+            "open",
+            "acknowledged",
+            "in_progress",
+            "resolved"
+          ],
+          "description": ""
+        },
+        {
+          "name": "Owner",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "DueDate",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "SourceDisplayIds",
+          "type": "Note",
+          "description": "Linked reports"
+        },
+        {
+          "name": "NotificationState",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "HistoryJson",
+          "type": "Note",
+          "description": "Activity history"
+        }
+      ],
+      "views": [
+        {
+          "name": "Open",
+          "fields": [
+            "ExceptionId",
+            "Severity",
+            "Status",
+            "Owner",
+            "DueDate"
+          ],
+          "query": "<Where><Neq><FieldRef Name='Status'/><Value Type='Choice'>resolved</Value></Neq></Where>"
+        }
+      ]
+    },
+    {
+      "title": "DSV Worker Status",
+      "description": "Heartbeat and leases for the headless worker. Watched by the heartbeat flow.",
+      "permissions": "Worker app: Write. Microsoft 365 owner: Read.",
+      "columns": [
+        {
+          "name": "HeartbeatUtc",
+          "type": "DateTime",
+          "description": "Last worker heartbeat"
+        },
+        {
+          "name": "Host",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "LastRunOk",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "Recovery",
+          "type": "Text",
+          "description": ""
+        },
+        {
+          "name": "LeaseHolder",
+          "type": "Text",
+          "description": "ETag/If-Match lease for multi-host publication"
+        },
+        {
+          "name": "LeaseExpiresUtc",
+          "type": "Text",
+          "description": ""
+        }
+      ],
+      "views": [
+        {
+          "name": "All",
+          "fields": [
+            "Title",
+            "HeartbeatUtc",
+            "Host",
+            "LastRunOk",
+            "Recovery"
+          ]
+        }
+      ]
+    }
+  ]
+}

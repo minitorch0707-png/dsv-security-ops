@@ -45,7 +45,7 @@ export function parseCsv(text: string): string[][] {
 const byTitle = new Map(QUESTIONS.map((q) => [q.title.trim().toLowerCase(), q]));
 const byKey = new Map(QUESTIONS.map((q) => [q.key, q]));
 
-function toCode(key: string, v: string): unknown {
+export function toCode(key: string, v: string): unknown {
   const q = byKey.get(key);
   if (!q?.choices) return v;
   if (q.type === 'multi_choice') {
@@ -92,7 +92,10 @@ function isEnvelope(x: any): x is IntakeEnvelope {
 
 /** SharePoint Intake list item (fields as written by the Power Automate intake flow). */
 export function sharePointItemToEnvelope(fields: Record<string, any>, environment: 'demo' | 'dsv'): IntakeEnvelope {
-  const answers = typeof fields.AnswersJson === 'string' ? JSON.parse(fields.AnswersJson) : fields.AnswersJson ?? {};
+  const mapped = typeof fields.AnswersJson === 'string' ? JSON.parse(fields.AnswersJson) : fields.AnswersJson ?? {};
+  // The flow stores answers keyed by stable key but with the Forms choice LABELS; translate to codes here.
+  const answers: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(mapped as Record<string, unknown>)) answers[k] = typeof v === 'string' && byKey.has(k) ? toCode(k, v) : v;
   const src = fields.SubmittedAtSource === 'forms_submitDate' ? 'forms_submitDate' : 'flow_receipt';
   return {
     transport: 'm365-forms', environment,
