@@ -71,7 +71,7 @@ export function syntheticExampleWeek(cfg: SiteConfig): FixtureWeek {
   const out: IntakeEnvelope[] = [];
   for (const s of slots) {
     if (s.slotKey === missing.slotKey) continue;
-    if (s.slotKey === late.slotKey) { out.push(startChecklist(s, { minutesAfterStart: 185 })); continue; }
+    if (s.slotKey === late.slotKey) { out.push(startChecklist(s, { minutesAfterStart: s.realDurationMinutes + 125 })); continue; }
     if (s.slotKey === skipped.slotKey) {
       out.push(startChecklist(s, { checks: { loaded_trailer_security: 'not_checked' }, extra: { affected_checks: '["loaded_trailer_security"]', issue_details: 'loaded_trailer_security: yard access blocked by snow clearing (fictional).', urgency: 'routine', outage_category: 'none', immediate_action: 'none yet', action_state: 'open', management_notified: 'no', skipped_explanation: 'Yard section closed during snow clearing (fictional example).' } }));
       continue;

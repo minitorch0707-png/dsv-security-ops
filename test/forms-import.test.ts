@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SITE_CONFIG } from '../src/core/config';
-import { CHECKS, QUESTIONS } from '../src/core/form-schema';
+import { CHECKS, ALL_QUESTIONS as QUESTIONS } from '../src/core/form-schema';
 import { cellsToEnvelopes, parseFormsDate, parseFormsTime, readFormsExport } from '../src/adapters/import/formsExport';
 import { readXlsx } from '../src/adapters/import/xlsx';
 import { openDb } from '../src/store/db';

@@ -11,21 +11,20 @@
  * must ship with a mapping manifest update.
  */
 
-export const FORM_SCHEMA_VERSION = '1.1.0';
+export const FORM_SCHEMA_VERSION = '1.2.0';
 export const FORM_SCHEMA_ID = 'dsv-daily-shift-checklist';
 export const ATTESTATION_VERSION = 'ATT-1';
 
-export const FORM_TITLE = 'DSV Daily Shift Security Checklist';
+export const FORM_TITLE = 'DSV End-of-Shift Security Checklist';
 export const FORM_DESCRIPTION =
-  "Complete the start-of-shift checklist for the shift you are reporting. Choose the actual status of each check. " +
-  'Record any issue, action taken, and who was told. URGENT ISSUES: contact your supervisor directly by phone or radio RIGHT NOW. ' +
-  'This form is read by managers later and is NOT an alarm. Use the follow-up section for a later note or correction.';
+  'Complete this checklist before your shift ends. Choose the status of each check; if something is wrong, say what and where. ' +
+  'URGENT ISSUES: contact your supervisor directly by phone or radio RIGHT NOW — this form is NOT an alarm.';
 
 export type Choice = { code: string; label: string };
 
 export const SUBMISSION_TYPES: Choice[] = [
-  { code: 'start_checklist', label: 'Start-of-shift checklist' },
-  { code: 'shift_update', label: 'Add a shift update' },
+  { code: 'start_checklist', label: 'End-of-shift checklist' },
+  { code: 'shift_update', label: 'Add a note to a shift' },
   { code: 'correction', label: 'Correct a previous submission' },
 ];
 export type SubmissionType = 'start_checklist' | 'shift_update' | 'correction';
@@ -43,14 +42,14 @@ export const SHIFT_TYPE_CODES = SHIFT_TYPES.map((s) => s.code) as ShiftType[];
 /** Status copy and storage codes. The four values stay distinct everywhere. */
 export const CHECK_STATUSES: Choice[] = [
   { code: 'good', label: 'Good' },
-  { code: 'issue_found', label: 'Issue found' },
+  { code: 'issue_found', label: 'Deficiency' },
   { code: 'not_applicable', label: 'Not applicable' },
   { code: 'not_checked', label: 'Not checked' },
 ];
 export type CheckStatus = 'good' | 'issue_found' | 'not_applicable' | 'not_checked';
 export const CHECK_STATUS_HELP =
-  'Good = checked and satisfactory. Issue found = checked and a problem exists. Not applicable = this check genuinely did not apply. ' +
-  'Not checked = the check applied but was skipped or could not be finished.';
+  'Good = checked and fine. Deficiency = something is wrong (say what and where). Not checked = could not be done (say why). ' +
+  'Not applicable = this check did not apply on this shift.';
 
 export type CheckDef = {
   key: string;
@@ -145,16 +144,17 @@ export type Question = {
   example?: string;
 };
 
-export type SectionId = 'A' | 'B' | 'C_flag' | 'C' | 'D' | 'E' | 'Z';
+export type SectionId = 'A' | 'B' | 'C_flag' | 'C' | 'F' | 'D' | 'E' | 'Z';
 
 export type Section = { id: SectionId; title: string; description?: string; next: string };
 
 export const SECTIONS: Section[] = [
   { id: 'A', title: 'Section A — Shift details', next: 'Branches on submission_type: start_checklist → B, shift_update → D, correction → E' },
-  { id: 'B', title: 'Section B — Start-of-shift checks', description: CHECK_STATUS_HELP, next: 'C_flag' },
-  { id: 'C_flag', title: 'Section C — Anything to record?', next: 'Branches on has_issue: yes → C, no → Z' },
+  { id: 'B', title: 'Shift checks', description: CHECK_STATUS_HELP, next: 'F if anything is a Deficiency or Not checked, otherwise Z' },
+  { id: 'F', title: 'Follow-up on what you found', description: 'Each deficiency goes straight to the follow-up list for the branch. Three quick questions.', next: 'Z' },
+  { id: 'C_flag', title: 'Section C — Anything to record? (form 1.1, older submissions)', next: 'Branches on has_issue: yes → C, no → Z' },
   { id: 'C', title: 'Section C — Discrepancies and corrective actions', description: 'Use one labeled line per affected check. Example (fictional): "exterior_lighting: Pole L-9 near the north lot is dark; reported to supervisor by radio."', next: 'Z' },
-  { id: 'D', title: 'Section D — Shift update / follow-up', description: 'Routine patrol notes, building status, additional issues, corrective actions, or handoff notes. An update never replaces a missing start-of-shift checklist.', next: 'Z' },
+  { id: 'D', title: 'Add a note to a shift', description: 'Patrol notes, building status, another issue, progress on an issue, or a handoff note. A note does not replace the end-of-shift checklist.', next: 'Z' },
   { id: 'E', title: 'Section E — Correct a previous submission', description: 'Your earlier submission is kept. A manager reviews and applies the correction.', next: 'Z' },
   { id: 'Z', title: 'Attestation', next: 'Submit' },
 ];
@@ -172,6 +172,15 @@ const checkQuestions: Question[] = CHECKS.flatMap((c): Question[] => [
       ? 'Required single choice; four options in this order; no default.'
       : 'Required single choice; Not applicable omitted under pilot policy (confirm with DSV); no default.',
   },
+  {
+    key: `note.${c.key}`,
+    section: 'B',
+    type: 'long_text',
+    title: 'What is wrong, and where? (or why it could not be checked)',
+    help: 'e.g. "Pole L-9 in the north lot is out." This goes straight to the follow-up list.',
+    required: true,
+    showIf: { key: `check.${c.key}`, in: ['issue_found', 'not_checked'] },
+  },
 ]);
 
 export const QUESTIONS: Question[] = [
@@ -182,21 +191,15 @@ export const QUESTIONS: Question[] = [
   { key: 'shift_type', section: 'A', type: 'choice', title: 'Which shift are you reporting?', help: 'Weekend day is one 12-hour shift — choose it once.', required: true, choices: SHIFT_TYPES, formsNote: 'Required single choice, five options, in this order.' },
   // ---- Section B
   ...checkQuestions,
-  { key: 'na_reasons', section: 'B', type: 'long_text', title: 'Reason for any "Not applicable" answer (if required by policy)', help: 'One line per check, e.g. "truck_security: no trucks on site".', required: false, formsNote: 'Optional long text.' },
-  { key: 'check_notes', section: 'B', type: 'long_text', title: 'Optional notes (not an exception)', help: 'Leave blank if there is nothing to add. You do not need to write "all okay".', required: false, formsNote: 'Optional long text.' },
-  // ---- Section C flag
-  { key: 'has_issue', section: 'C_flag', type: 'choice', title: 'Is there an issue, outage, incomplete check, or follow-up to record?', required: true, choices: [{ code: 'yes', label: 'Yes' }, { code: 'no', label: 'No' }], formsNote: 'Required single choice with branching: Yes → Section C, No → Attestation.' },
-  // ---- Section C details
-  { key: 'affected_checks', section: 'C', type: 'multi_choice', title: 'Which check(s) does this affect?', required: true, choices: [...CHECKS.map((c) => ({ code: c.key, label: c.label })), { code: 'other', label: 'Other / separate observation' }], formsNote: 'Required, Multiple answers ON.' },
-  { key: 'issue_details', section: 'C', type: 'long_text', title: 'What happened, and where?', help: 'One labeled line per affected check. Use approved location or asset references. Example (fictional): "exterior_lighting: Pole L-9, north lot, not lit."', required: true, example: 'exterior_lighting: Pole L-9, north lot, not lit.' },
-  { key: 'observed_time', section: 'C', type: 'text', title: 'When was it observed? (optional, 24-hour HH:MM)', help: 'Leave blank if unknown. This is separate from your submission time.', required: false, format: 'time_hhmm', formsNote: 'Optional text with restriction note "HH:MM"; Forms cannot validate time natively.' },
-  { key: 'urgency', section: 'C', type: 'choice', title: 'Is this a current outage or urgent concern?', required: true, choices: URGENCY },
-  { key: 'outage_category', section: 'C', type: 'choice', title: 'If this is an outage, which kind?', required: true, choices: OUTAGE_CATEGORIES },
-  { key: 'immediate_action', section: 'C', type: 'long_text', title: 'Immediate action taken', help: 'Write "none yet" if nothing has been done.', required: true },
-  { key: 'action_state', section: 'C', type: 'choice', title: 'Current state of the issue', required: true, choices: ACTION_STATES },
-  { key: 'management_notified', section: 'C', type: 'choice', title: 'Was management notified through the current process?', required: true, choices: MGMT_NOTIFIED },
-  { key: 'notification_ref', section: 'C', type: 'text', title: 'Notification time, channel or reference (if known)', required: false },
-  { key: 'skipped_explanation', section: 'C', type: 'long_text', title: 'If any check was Not checked, why?', required: false, help: 'Required by the ingest review if any check is Not checked.' },
+  { key: 'other_notes', section: 'B', type: 'long_text', title: 'Anything else to note? (optional)', help: 'Leave blank if there is nothing to add.', required: false },
+  // ---- Section F: follow-up, only when something was a Deficiency or Not checked
+  { key: 'followup_urgency', section: 'F', type: 'choice', title: 'Is any of it urgent or out of service right now?', required: true, choices: [
+    { code: 'routine', label: 'No — routine follow-up' },
+    { code: 'urgent', label: 'Yes — urgent' },
+    { code: 'outage', label: 'Yes — something is out of service now (lights, cameras, gate, door…)' },
+  ] },
+  { key: 'followup_action', section: 'F', type: 'long_text', title: 'What have you done so far? (optional)', help: 'e.g. "Radioed the supervisor" or "Locked the side door".', required: false },
+  { key: 'followup_told', section: 'F', type: 'choice', title: 'Was your supervisor or management told?', required: true, choices: [{ code: 'yes', label: 'Yes' }, { code: 'no', label: 'No' }] },
   // ---- Section D update
   { key: 'update_kind', section: 'D', type: 'choice', title: 'What kind of update is this?', required: true, choices: UPDATE_KINDS },
   { key: 'source_report_ref', section: 'D', type: 'text', title: 'Report ID this update relates to (if known)', required: false, format: 'report_ref', help: 'e.g. DSV-BRA-20261203-01. Leave blank if unknown; it is linked by shift date and type.' },
@@ -215,7 +218,66 @@ export const QUESTIONS: Question[] = [
   { key: 'attestation', section: 'Z', type: 'attest', title: ATTESTATION_TEXT, required: true, choices: [{ code: 'confirmed', label: 'I confirm' }], formsNote: 'Required single choice with one option "I confirm".' },
 ];
 
-export const questionByKey = (k: string) => QUESTIONS.find((q) => q.key === k);
+/** Questions of form 1.1 (start-of-shift, separate issue section). Not shown any more; kept so older submissions still read correctly. */
+export const LEGACY_QUESTIONS: Question[] = [
+  { key: 'na_reasons', section: 'B', type: 'long_text', title: 'Reason for any "Not applicable" answer (if required by policy)', help: 'One line per check, e.g. "truck_security: no trucks on site".', required: false, formsNote: 'Optional long text.' },
+  { key: 'check_notes', section: 'B', type: 'long_text', title: 'Optional notes (not an exception)', help: 'Leave blank if there is nothing to add. You do not need to write "all okay".', required: false, formsNote: 'Optional long text.' },
+  // ---- Section C flag
+  { key: 'has_issue', section: 'C_flag', type: 'choice', title: 'Is there an issue, outage, incomplete check, or follow-up to record?', required: true, choices: [{ code: 'yes', label: 'Yes' }, { code: 'no', label: 'No' }], formsNote: 'Required single choice with branching: Yes → Section C, No → Attestation.' },
+  // ---- Section C details
+  { key: 'affected_checks', section: 'C', type: 'multi_choice', title: 'Which check(s) does this affect?', required: true, choices: [...CHECKS.map((c) => ({ code: c.key, label: c.label })), { code: 'other', label: 'Other / separate observation' }], formsNote: 'Required, Multiple answers ON.' },
+  { key: 'issue_details', section: 'C', type: 'long_text', title: 'What happened, and where?', help: 'One labeled line per affected check. Use approved location or asset references. Example (fictional): "exterior_lighting: Pole L-9, north lot, not lit."', required: true, example: 'exterior_lighting: Pole L-9, north lot, not lit.' },
+  { key: 'observed_time', section: 'C', type: 'text', title: 'When was it observed? (optional, 24-hour HH:MM)', help: 'Leave blank if unknown. This is separate from your submission time.', required: false, format: 'time_hhmm', formsNote: 'Optional text with restriction note "HH:MM"; Forms cannot validate time natively.' },
+  { key: 'urgency', section: 'C', type: 'choice', title: 'Is this a current outage or urgent concern?', required: true, choices: URGENCY },
+  { key: 'outage_category', section: 'C', type: 'choice', title: 'If this is an outage, which kind?', required: true, choices: OUTAGE_CATEGORIES },
+  { key: 'immediate_action', section: 'C', type: 'long_text', title: 'Immediate action taken', help: 'Write "none yet" if nothing has been done.', required: true },
+  { key: 'action_state', section: 'C', type: 'choice', title: 'Current state of the issue', required: true, choices: ACTION_STATES },
+  { key: 'management_notified', section: 'C', type: 'choice', title: 'Was management notified through the current process?', required: true, choices: MGMT_NOTIFIED },
+  { key: 'notification_ref', section: 'C', type: 'text', title: 'Notification time, channel or reference (if known)', required: false },
+  { key: 'skipped_explanation', section: 'C', type: 'long_text', title: 'If any check was Not checked, why?', required: false, help: 'Required by the ingest review if any check is Not checked.' },
+];
+export const ALL_QUESTIONS: Question[] = [...QUESTIONS, ...LEGACY_QUESTIONS];
+export const questionByKey = (k: string) => ALL_QUESTIONS.find((q) => q.key === k);
+
+/** Which checks the guard flagged (Deficiency or Not checked). */
+export const flaggedChecks = (a: Record<string, unknown>) => CHECKS.filter((c) => ['issue_found', 'not_checked'].includes(String(a[`check.${c.key}`] ?? '')));
+const isShiftEndForm = (a: Record<string, unknown>) => Object.keys(a).some((k) => k.startsWith('note.') || k.startsWith('followup_') || k === 'other_notes') || (a['submission_type'] === 'start_checklist' && !('has_issue' in a));
+
+/** Steps of the current (end-of-shift) form: the follow-up step appears only when something was flagged. */
+export function formSectionPath(submissionType: string | undefined, a: Record<string, unknown>): SectionId[] {
+  if (submissionType === 'shift_update') return ['A', 'D', 'Z'];
+  if (submissionType === 'correction') return ['A', 'E', 'Z'];
+  if (submissionType === 'start_checklist') return flaggedChecks(a).length ? ['A', 'B', 'F', 'Z'] : ['A', 'B', 'Z'];
+  return ['A'];
+}
+
+const OUTAGE_BY_CATEGORY: Record<string, string> = { lighting: 'lighting_outage', cctv: 'cctv_outage', gates: 'gate_failure', perimeter: 'perimeter_breach', doors: 'access_door_failure' };
+/**
+ * Turns an end-of-shift answer set into the fields the archive has always used (one labelled line per
+ * flagged check, urgency, action, who was told), so issues, briefings and Ask treat old and new forms alike.
+ * Older (1.1) answer sets are returned unchanged.
+ */
+export function expandShiftEndAnswers(a: Record<string, unknown>): Record<string, unknown> {
+  if (a['submission_type'] !== 'start_checklist' || !isShiftEndForm(a)) return a;
+  const out: Record<string, unknown> = { ...a };
+  const flagged = flaggedChecks(a);
+  const note = (k: string) => String(a[`note.${k}`] ?? '').trim();
+  if (a['other_notes'] !== undefined) out['check_notes'] = a['other_notes'];
+  if (!flagged.length) { out['has_issue'] = 'no'; return out; }
+  const urgency = String(a['followup_urgency'] ?? '') || 'routine';
+  const firstIssue = flagged.find((c) => a[`check.${c.key}`] === 'issue_found');
+  out['has_issue'] = 'yes';
+  out['affected_checks'] = JSON.stringify(flagged.map((c) => c.key));
+  out['issue_details'] = flagged.map((c) => `${c.key}: ${note(c.key) || (a[`check.${c.key}`] === 'not_checked' ? 'not checked (no reason given)' : 'deficiency (no details given)')}`).join('\n');
+  const skipped = flagged.filter((c) => a[`check.${c.key}`] === 'not_checked');
+  if (skipped.length) out['skipped_explanation'] = skipped.map((c) => `${c.key}: ${note(c.key) || 'no reason given'}`).join('\n');
+  out['urgency'] = urgency;
+  out['outage_category'] = urgency === 'outage' ? (firstIssue ? OUTAGE_BY_CATEGORY[firstIssue.category] ?? 'other_outage' : 'other_outage') : 'none';
+  out['immediate_action'] = String(a['followup_action'] ?? '').trim() || 'none yet';
+  out['action_state'] = 'open';
+  out['management_notified'] = a['followup_told'] === 'yes' ? 'yes' : 'no';
+  return out;
+}
 
 /** Section order the guard sees for each submission type. Used by the demo renderer and the Forms branching table. */
 export function sectionPath(submissionType: SubmissionType | undefined, hasIssue: string | undefined): SectionId[] {
@@ -227,4 +289,4 @@ export function sectionPath(submissionType: SubmissionType | undefined, hasIssue
 
 export const CONFIRMATION_MESSAGE =
   'Thank you — your response was submitted. REMINDER: if anything urgent was found, contact your supervisor directly now. ' +
-  'Managers only see this form after they import the responses. To add a later note or correct this entry, scan the same QR code and choose "Add a shift update" or "Correct a previous submission".';
+  'To add a later note or correct this entry, scan the same QR code and choose "Add a note to a shift" or "Correct a previous submission".';

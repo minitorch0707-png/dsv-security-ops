@@ -147,7 +147,7 @@ function loadAll(db: DB) {
 type Built = { lines: string[]; sources: AskSource[]; established: boolean; context: AskContext; intent: Intent; range: Range | null };
 
 const checkName = (k: string) => CHECK_SHORT[k] ?? CHECKS.find((c) => c.key === k)?.label ?? k;
-const excName = (e: Row) => (e.check_key ? `${checkName(e.check_key)}${/not checked/i.test(e.title) ? ' not checked' : ''}` : e.title.replace(/^Missing start-of-shift checklist: /, 'Missing checklist '));
+const excName = (e: Row) => (e.check_key ? `${checkName(e.check_key)}${/not checked/i.test(e.title) ? ' not checked' : ''}` : e.title.replace(/^Missing (start|end)-of-shift checklist: /, 'Missing checklist '));
 const ACTION: Record<string, string> = { acknowledge: 'Acknowledged', assign: 'Owner assigned', progress: 'Progress note', resolve: 'Resolved', reopen: 'Reopened' };
 const actionName = (a: string) => ACTION[a] ?? a.replace(/_/g, ' ');
 const shiftName = (code: string | null) => (code ? SHIFT_SHORT[code] ?? code : 'unknown shift');
@@ -221,7 +221,7 @@ export function buildAnswer(db: DB, cfg: SiteConfig, question: string, ctx: AskC
         const r = recByDisp.get(id);
         if (!r) { lines.push(`${id} is not in the saved records.`); continue; }
         const issues = r.issueChecks.map(checkName);
-        lines.push(`${citeRec(r)} ${r.kind === 'start_checklist' ? 'Start-of-shift checklist' : r.kind.replace('_', ' ')} for ${r.date ? fmtDay(r.date) : 'unknown date'} ${shiftName(r.shift)}, submitted ${tod(r.submittedUtc)}${r.timeliness === 'late' ? ' (late)' : ''} by ${r.who ?? 'unknown'} (self-reported). Status: ${r.status.replace('_', ' ')}.`);
+        lines.push(`${citeRec(r)} ${r.kind === 'start_checklist' ? 'End-of-shift checklist' : r.kind.replace('_', ' ')} for ${r.date ? fmtDay(r.date) : 'unknown date'} ${shiftName(r.shift)}, submitted ${tod(r.submittedUtc)}${r.timeliness === 'late' ? ' (late)' : ''} by ${r.who ?? 'unknown'} (self-reported). Status: ${r.status.replace('_', ' ')}.`);
         lines.push(issues.length ? `Issues found on: ${issues.join(', ')}.` : 'No check marked Issue found.');
         if (r.skipped.length) lines.push(`Not checked: ${r.skipped.map(checkName).join(', ')}.`);
         const d = detailFor(r); if (d) lines.push(`Guard's words: "${d}"`);
@@ -378,7 +378,7 @@ export async function ask(db: DB, cfg: SiteConfig, o: { question: string; contex
   }
   const answer = b.lines.join('\n');
   const base: AskAnswer = { answer, sources: b.sources, mode: 'deterministic', established: b.established, fallbackReason: null, considered, intent: b.intent, range: b.range, context: b.context };
-  if (!o.ai.enabled) return { ...base, fallbackReason: 'Local AI is switched off; showing the computed answer.' };
+  if (!o.ai.enabled) return base;
   if (!b.established) return base;
   try {
     assertLocalOnly(o.ai);

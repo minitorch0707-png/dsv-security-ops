@@ -26,30 +26,6 @@ function AiCard({ s, save, onToast, reload }: { s: any; save: (p: any, m?: strin
 }
 
 
-function ShiftTimes({ s, onToast, reload }: { s: any; onToast: (m: string) => void; reload: () => void }) {
-  const r = s.site.roster[s.site.roster.length - 1];
-  const [t, setT] = useState<Record<string, { start: string; hours: number }>>(() => Object.fromEntries(r.shifts.map((x: any) => [x.type, { start: x.start, hours: x.durationMinutes / 60 }])));
-  const confirm = async () => {
-    try {
-      const times = Object.fromEntries(Object.entries(t).map(([k, v]) => [k, { start: v.start, durationMinutes: Math.round(v.hours * 60) }]));
-      const res = await api('confirmShiftTimes', { times });
-      if (!res.ok) { if (window.confirm(`These times leave gaps or overlaps:\n${res.issues.slice(0, 5).map((g: any) => `${g.kind} of ${g.minutes} min`).join('\n')}\nSave anyway?`)) await api('confirmShiftTimes', { times, acceptGaps: true }); else return; }
-      onToast('Shift times confirmed'); reload();
-    } catch (e) { onToast((e as Error).message); }
-  };
-  return (
-    <Card title={<>Shift times {r.exampleTimes ? <Chip tone="warn">not confirmed — briefings are blocked until you confirm</Chip> : <Chip tone="ok">confirmed</Chip>}</>}>
-      <p className="small muted">Used to judge on-time/late and to find missing shifts. Enter your real start times (24-hour, {s.site.timeZone}) and shift lengths, then confirm.</p>
-      <table className="tbl"><thead><tr><th>Shift</th><th>Starts</th><th>Hours</th></tr></thead><tbody>
-        {r.shifts.map((x: any) => <tr key={x.type}><td>{SHIFT_LABEL[x.type]}</td>
-          <td><input type="time" value={t[x.type].start} onChange={(e) => setT({ ...t, [x.type]: { ...t[x.type], start: e.target.value } })} /></td>
-          <td><input type="number" min={1} max={24} step={0.5} style={{ width: 70 }} value={t[x.type].hours} onChange={(e) => setT({ ...t, [x.type]: { ...t[x.type], hours: Number(e.target.value) } })} /></td></tr>)}
-      </tbody></table>
-      <button onClick={confirm}>Confirm shift times</button>
-    </Card>
-  );
-}
-
 function HostedForm({ s, onToast, reload }: { s: any; onToast: (m: string) => void; reload: () => void }) {
   const [url, setUrl] = useState<string>(s.relay.baseUrl);
   const [code, setCode] = useState('');
@@ -176,16 +152,12 @@ export function Setup() {
         </Card>
       </div>
 
-      <ShiftTimes s={s} onToast={setToast} reload={reload} />
-
-      <Card title={<>Roster <span className="muted">{r.version}</span> {r.exampleTimes && <Chip tone="warn">EXAMPLE clock times — confirm with DSV</Chip>}</>}>
-        <p className="small">Site time zone <b>{s.site.timeZone}</b> · week starts {WD[s.site.schedule.weekStartsOn]} · {s.weekSlots} expected slots this week · grace: on time from {s.site.grace.earlyAllowanceMinutes} min before start until {s.site.grace.dueAfterStartMinutes} min after · continuity (next 4 weeks): {s.rosterCheck.length === 0 ? <Chip tone="ok">no gaps or overlaps</Chip> : <Chip tone="bad">{s.rosterCheck.length} gap/overlap issue(s)</Chip>}</p>
-        <table className="tbl"><thead><tr><th>Shift</th><th>Code</th><th>Starts (local)</th><th>Length</th><th>Start days</th><th>Belongs to</th></tr></thead><tbody>
-          {r.shifts.map((x: any) => <tr key={x.type}><td>{SHIFT_LABEL[x.type]}</td><td>{x.code}</td><td>{x.start}</td><td>{x.durationMinutes / 60} h</td><td>{x.startWeekdays.map((d: number) => WD[d]).join(', ')}</td><td>{x.serviceDateOffsetDays ? `next day's service date (+${x.serviceDateOffsetDays})` : 'same day'}</td></tr>)}
+      <details className="advanced"><summary className="small">Advanced: shifts used to spot a missing form</summary>
+        <p className="small muted">Nothing to set up. Each shift's checklist is due by the end of that shift (plus a 1-hour grace period). This list is only used to say which shift did not hand in a form.</p>
+        <table className="tbl"><thead><tr><th>Shift</th><th>Starts (local)</th><th>Length</th><th>Days</th></tr></thead><tbody>
+          {r.shifts.map((x: any) => <tr key={x.type}><td>{SHIFT_LABEL[x.type]}</td><td>{x.start}</td><td>{x.durationMinutes / 60} h</td><td>{x.startWeekdays.map((d: number) => WD[d]).join(', ')}</td></tr>)}
         </tbody></table>
-        <p className="small muted">Overrides (holidays, cancellations, extra shifts): {r.overrides.length ? r.overrides.map((o: any) => `${o.serviceDate} ${o.shiftType} ${o.action} — ${o.reason}`).join('; ') : 'none'} · no automatic holiday closure. Edit the roster through the config/admin role (see docs/OPERATOR_RUNBOOK.md).</p>
-        {s.rosterCheck.length > 0 && <ul className="small">{s.rosterCheck.slice(0, 6).map((g: any, i: number) => <li key={i}>{g.kind} of {g.minutes} min between {g.between.join(' and ')}</li>)}</ul>}
-      </Card>
+      </details>
 
       <div className="grid-2">
         <AiCard s={s} save={save} onToast={setToast} reload={reload} />

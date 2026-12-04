@@ -4,7 +4,7 @@
  *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>
  * The submission time is the server's receipt time; guards cannot set it.
  */
-import { QUESTIONS, sectionPath, type Question } from '../../src/core/form-schema';
+import { ALL_QUESTIONS, QUESTIONS, LEGACY_QUESTIONS, formSectionPath, sectionPath, type Question } from '../../src/core/form-schema';
 import { FORM_CSS, FORM_JS, formHtml, schemaJson } from './formPage';
 
 export type StoredSub = { id: string; receivedAt: string; answers: Record<string, string>; ipHash: string; userAgent: string };
@@ -46,7 +46,7 @@ const visible = (q: Question, a: Record<string, string>) => !q.showIf || q.showI
 
 /** Server-side validation against the shared schema. Returns an error message or null. */
 export function validateAnswers(a: Record<string, string>): string | null {
-  const byKey = new Map(QUESTIONS.map((q) => [q.key, q]));
+  const byKey = new Map(ALL_QUESTIONS.map((q) => [q.key, q]));
   for (const [k, v] of Object.entries(a)) {
     const q = byKey.get(k);
     if (!q) return `Unknown field ${k.slice(0, 40)}`;
@@ -57,8 +57,10 @@ export function validateAnswers(a: Record<string, string>): string | null {
     } else if ((q.type === 'choice' || q.type === 'attest') && !q.choices!.some((c) => c.code === v)) return `Invalid choice for ${k}`;
     else if (q.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return `Invalid date for ${k}`;
   }
-  const path = sectionPath(a.submission_type as never, a.has_issue);
-  for (const q of QUESTIONS) {
+  // Pages loaded before an update may still send the older 1.1 layout for a few minutes; accept both.
+  const legacy = 'has_issue' in a;
+  const path = legacy ? sectionPath(a.submission_type as never, a.has_issue) : formSectionPath(a.submission_type, a);
+  for (const q of legacy ? [...QUESTIONS.filter((x) => x.section === 'A' || x.section === 'D' || x.section === 'E' || x.section === 'Z' || x.key.startsWith('check.')), ...LEGACY_QUESTIONS] : QUESTIONS) {
     if (!q.required || !path.includes(q.section) || !visible(q, a)) continue;
     if (!(a[q.key] ?? '').trim() || (q.type === 'multi_choice' && a[q.key] === '[]')) return `Missing required answer: ${q.title}`;
   }

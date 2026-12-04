@@ -11,7 +11,8 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { DateTime } from 'luxon';
-import { FORM_SCHEMA_VERSION, QUESTIONS } from '../../core/form-schema';
+import { FORM_SCHEMA_VERSION, ALL_QUESTIONS } from '../../core/form-schema';
+const QUESTIONS = ALL_QUESTIONS.filter((q) => !q.key.startsWith('note.')); // per-check notes share one title
 import type { IntakeEnvelope } from '../../core/types';
 import { parseCsv, toCode, type ImportRowError } from './import';
 import { readXlsx, type Cell } from './xlsx';

@@ -78,9 +78,6 @@ export async function publishPeriod(db: DB, cfg: SiteConfig, o: PublishOptions):
     return { status: 'preview', summaryId, html, narrative };
   }
   if (t < cutoff) return { status: 'not_due', summaryId, dueUtc: cutoff };
-  if (o.environment === 'dsv' && cfg.roster.some((r) => r.exampleTimes)) {
-    return { status: 'refused', summaryId, reason: 'The roster still uses example clock times. Confirm the shift times (Setup → Shift times) before publishing.' };
-  }
 
   if (!(db.prepare('SELECT 1 FROM intake_records LIMIT 1').get())) {
     return { status: 'refused', summaryId, reason: 'No intake data in this environment yet (unseeded); nothing is published.' };

@@ -98,11 +98,11 @@ function Day({ date, focus }: { date: string; focus?: string }) {
         {day?.slots.map((s: any) => (
           <Card key={s.slotKey} className={focus === s.slotKey ? 'focus' : ''} title={<>{SHIFT_LABEL[s.shiftType]} <span className="muted">{s.displayId}</span></>} actions={<Chip tone={slotTone(s.status)}>{SLOT_LABEL[s.status]}</Chip>}>
             <p className="small">Scheduled {localWall(s.startLocal)} → {localWall(s.endLocal)} (site time){s.dstNote ? ` · DST: ${s.dstNote.replace(/_/g, ' ')}` : ''}{s.overrideReason ? ` · Override: ${s.overrideReason}` : ''}</p>
-            {s.status === 'pending' && <p className="muted">Not yet due — the start-of-shift checklist is due by the end of the grace window.</p>}
-            {s.status === 'missing' && <p className="alert alert-bad small">No start-of-shift checklist received. Updates never fill this slot.</p>}
+            {s.status === 'pending' && <p className="muted">Not yet due — the end-of-shift checklist is due by the end of the shift (plus a short grace period).</p>}
+            {s.status === 'missing' && <p className="alert alert-bad small">No end-of-shift checklist received. Updates never fill this slot.</p>}
             {s.status === 'duplicate_review' && <p className="alert alert-warn small">More than one checklist claims this shift. A manager must choose the canonical record (Exceptions → Review queue).</p>}
             <div className="small">
-              {s.claimants.length > 0 && <div>Start-of-shift input(s): {s.canonicalDisplayId ? <RefLink kind="report" id={s.canonicalDisplayId} /> : <a href="#/exceptions/review">{s.claimants.length} under review</a>}</div>}
+              {s.claimants.length > 0 && <div>Checklist(s) received: {s.canonicalDisplayId ? <RefLink kind="report" id={s.canonicalDisplayId} /> : <a href="#/exceptions/review">{s.claimants.length} under review</a>}</div>}
               {s.incompleteInspection && <div><Chip tone="warn">A check was marked Not checked</Chip> — received and counted; that inspection is incomplete.</div>}
               {s.securityIssues > 0 && <div>Security issues: {s.securityIssues} ({s.openIssues} open)</div>}
               {s.updates.length > 0 && <div>Updates / corrections: {s.updates.map((u: any) => <span key={u.id}><RefLink kind="report" id={u.displayId} /> </span>)}</div>}

@@ -8,7 +8,7 @@
 1. **Deploy the form** (about 10 minutes, free Cloudflare account): follow `relay/README.md`. You end with a form address; the owner then makes a single-use **pairing code** (`npm run relay:pair-code`).
 2. **Install the app** — Windows: run the `…Setup…x64.exe` installer (SmartScreen: *More info → Run anyway*; unsigned). Mac: open the `.dmg`/`.zip` (see the Mac note in `docs/STATUS.md`).
 3. Open **Setup → Connect the guard form**: paste the address and the pairing code → **Pair this computer**. If the code is expired or already used, the screen says so — ask the form owner for a new one. Guards never need a code. The **QR appears immediately** with **Open form**, **Copy link**, **Print QR**. Print and post it.
-4. **Shift times:** enter your real start times and **Confirm** (briefings are blocked until you do).
+4. Nothing to set up for shifts: each shift's checklist is due by the end of that shift (plus 1 hour).
 5. **Background job → Install** so collection and briefings continue with the window closed.
 6. **Local AI** (optional): install Ollama, **Download approved model**, **Test now**. Without it, briefings use the template and say so.
 7. Submit one test from a phone (name it `… (TEST SUBMISSION)`), watch it arrive, then **Export archive** and **Clear all records**.

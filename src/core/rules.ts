@@ -48,7 +48,7 @@ export function deriveExceptions(siteId: string, n: NormalizedSubmission, rules:
         if (!urgent && guardUnsure && rules.routeUnsureToReview) { severity = 'high'; reasons.push('guard_flag:unsure→review'); }
         out.push({
           caseKey: `${siteId}|check|${c.key}`, kind: 'security', category: outageCategoryForCheck(c.key), checkKey: c.key,
-          severity, urgent, title: `${checkByKey(c.key)?.label ?? c.key}: issue found`, reasons,
+          severity, urgent, title: `${checkByKey(c.key)?.label ?? c.key}: deficiency`, reasons,
         });
       } else if (c.status === 'not_checked') {
         out.push({

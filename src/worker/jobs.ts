@@ -84,7 +84,7 @@ export type CycleReport = {
 /** One cycle at a time per runtime: a manual "Check now" while the scheduled cycle is running joins it
  *  (with a slow local model the cycles would otherwise overlap and race to publish the same revision). */
 const inFlight = new WeakMap<Runtime, Promise<CycleReport>>();
-export function runCycle(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'} = {}): Promise<CycleReport> {
+export function runCycle(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'; everyMinutes?: number } = {}): Promise<CycleReport> {
   const running = inFlight.get(rt);
   if (running) return running;
   const p = runCycleOnce(rt, opts).finally(() => { if (inFlight.get(rt) === p) inFlight.delete(rt); });
@@ -93,7 +93,7 @@ export function runCycle(rt: Runtime, opts: { now?: () => string; holder?: strin
 }
 
 let cycleSeq = 0;
-async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'}): Promise<CycleReport> {
+async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'; everyMinutes?: number }): Promise<CycleReport> {
   const now = opts.now ?? (() => new Date().toISOString());
   // Unique per cycle, so the publish lease also separates two cycles of the same process.
   const holder = `${opts.holder ?? `${os.hostname()}:${process.pid}`}#${++cycleSeq}`;
@@ -107,6 +107,11 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
   const coverage = evaluateCoverageExceptions(rt.db, rt.site, lookbackStart, addDays(today, 1), now);
   const reminders = enqueueAckReminders(rt.db, rt.site.alerts.ackReminderMinutes, started);
   const dispatch = await dispatchOutbox(rt.db, rt.sink, now);
+
+  // Today / Week to date are rebuilt first, as soon as new forms are in, with the instant template wording
+  // (never waiting on a local model), so the briefing is current within a minute of a submission.
+  let liveRebuilt: string[] = [];
+  try { liveRebuilt = (await refreshLive(rt.db, rt.site, { environment: rt.env, ai: { ...rt.app.ai, enabled: false }, now })).rebuilt; } catch (e) { audit(rt.db, now(), 'worker', 'live_refresh_failed', 'briefing', 'live', { error: (e as Error).message }); }
 
   const publications: CycleReport['publications'] = [];
   // Go-live: never publish periods before the first week that has any intake (no back-filled empty weeks).
@@ -123,8 +128,6 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     publications.push({ periodStart: p, result: r.status, revision: 'revision' in r ? r.revision : undefined });
     if (r.status === 'published') await saveFinalFiles(rt, r.summaryId, r.revision, r.html);
   }
-  let liveRebuilt: string[] = [];
-  try { liveRebuilt = (await refreshLive(rt.db, rt.site, { environment: rt.env, ai: rt.app.ai, now })).rebuilt; } catch (e) { audit(rt.db, now(), 'worker', 'live_refresh_failed', 'briefing', 'live', { error: (e as Error).message }); }
   if (rt.site.schedule.dailyAutoPublish) {
     const y = addDays(today, -1);
     const r = await publishPeriod(rt.db, rt.site, { cadence: 'daily', periodStart: y, environment: rt.env, trigger: 'scheduled', actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now });
@@ -134,7 +137,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
   const hb: Heartbeat = {
     host: os.hostname(), environment: rt.env, atUtc: finished, version: APP_VERSION,
     lastRun: { job: opts.trigger === 'manual' ? 'cycle(manual)' : 'cycle', startedUtc: started, finishedUtc: finished, ok: sync.ok, message: sync.ok ? `sync ok; ${publications.filter((x) => x.result === 'published').length} published` : `sync failed: ${sync.errors[0]}` },
-    nextScheduledUtc: new Date(Date.parse(finished) + rt.app.sync.intervalMinutes * 60_000).toISOString(),
+    nextScheduledUtc: new Date(Date.parse(finished) + (opts.everyMinutes ?? rt.app.sync.intervalMinutes) * 60_000).toISOString(),
     recovery,
   };
   setHeartbeat(rt.db, hb);

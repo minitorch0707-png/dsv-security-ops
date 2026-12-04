@@ -122,7 +122,7 @@ export function snapshotAndFacts(db: DB, cfg: SiteConfig, cadence: 'weekly' | 'd
 }
 
 /**
- * Coverage exceptions: a missing expected start-of-shift checklist becomes a coverage
+ * Coverage exceptions: a missing expected end-of-shift checklist becomes a coverage
  * exception once overdue (not a security incident). Auto-resolves if a report later arrives.
  */
 export function evaluateCoverageExceptions(db: DB, cfg: SiteConfig, fromServiceDate: string, toServiceDate: string, now: Clock = systemClock): { created: number; resolved: number } {
@@ -139,11 +139,11 @@ export function evaluateCoverageExceptions(db: DB, cfg: SiteConfig, fromServiceD
     if (!has && t > s.dueUtc && !open) {
       const any = db.prepare('SELECT 1 FROM exceptions WHERE case_key = ?').get(caseKey);
       if (any) continue; // was resolved by a manager (e.g. confirmed no-show); do not recreate
-      const r = applyCandidates(db, cfg, [{ caseKey: 'coverage|missing', kind: 'coverage', category: 'missing_checklist', checkKey: null, severity: 'medium', urgent: false, title: `Missing start-of-shift checklist: ${s.displayId}`, reasons: ['coverage:overdue'] }], { reportId: null, intakeId: null, slotKey: s.slotKey, displayId: s.displayId, at: s.dueUtc }, t);
+      const r = applyCandidates(db, cfg, [{ caseKey: 'coverage|missing', kind: 'coverage', category: 'missing_checklist', checkKey: null, severity: 'medium', urgent: false, title: `Missing end-of-shift checklist: ${s.displayId}`, reasons: ['coverage:overdue'] }], { reportId: null, intakeId: null, slotKey: s.slotKey, displayId: s.displayId, at: s.dueUtc }, t);
       if (r.exceptionIds.length) created++;
       audit(db, t, 'system:coverage', 'missing_flagged', 'slot', s.slotKey);
     } else if (has && open) {
-      db.prepare("UPDATE exceptions SET status = 'resolved', resolved_by = 'system:coverage', resolved_at_utc = ?, resolution_note = 'Start-of-shift checklist received (late).', updated_at_utc = ? WHERE id = ?").run(t, t, open.id);
+      db.prepare("UPDATE exceptions SET status = 'resolved', resolved_by = 'system:coverage', resolved_at_utc = ?, resolution_note = 'End-of-shift checklist received (late).', updated_at_utc = ? WHERE id = ?").run(t, t, open.id);
       db.prepare('INSERT INTO exception_events (exception_id, at_utc, actor, action, note) VALUES (?,?,?,?,?)').run(open.id, t, 'system:coverage', 'resolve', 'Report received');
       resolved++;
     }

@@ -49,7 +49,7 @@ for (const s of due) {
   let e: IntakeEnvelope;
   if (s === light1 || s === light2) e = startChecklist(s, issue('exterior_lighting', 'Pole L-9, north lot, not lit (TEST)', 'outage', 'lighting_outage', 'Reported to supervisor by radio', 'open'));
   else if (s === gate) e = startChecklist(s, issue('site_gates', 'Gate 2 barrier arm sticks open (TEST)', 'outage', 'gate_failure', 'Holding gate closed manually; supervisor informed', 'open'));
-  else if (s === late) e = startChecklist(s, { minutesAfterStart: 150 });
+  else if (s === late) e = startChecklist(s, { minutesAfterStart: s.realDurationMinutes + 120 });
   else e = startChecklist(s);
   ingest(rt.db, rt.site, tag(e), at(plus(e.submittedAt.utc, 1))); n++;
 }

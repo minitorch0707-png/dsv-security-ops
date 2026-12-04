@@ -20,7 +20,7 @@ export type Slot = {
   startLocal: string; // 2026-12-03T07:00 (wall clock, for display)
   endLocal: string;
   realDurationMinutes: number;
-  dueUtc: string; // start + due allowance (late after this; Missing flagged after this)
+  dueUtc: string; // shift end + grace (late after this; Missing flagged after this)
   earliestOnTimeUtc: string;
   weekStart: string; // service-week start date
   rosterVersion: string;
@@ -123,7 +123,8 @@ function buildSlot(cfg: SiteConfig, r: RosterVersion, def: ShiftDef, serviceDate
     startLocal: `${startDate}T${s.dt.toFormat('HH:mm')}`,
     endLocal: `${e.dt.toISODate()}T${e.dt.toFormat('HH:mm')}`,
     realDurationMinutes: real,
-    dueUtc: startUtc.plus({ minutes: cfg.grace.dueAfterStartMinutes }).toISO()!,
+    // End-of-shift checklist: due when the shift ends, plus a short grace period.
+    dueUtc: endUtc.plus({ minutes: cfg.grace.dueAfterEndMinutes ?? 60 }).toISO()!,
     earliestOnTimeUtc: startUtc.minus({ minutes: cfg.grace.earlyAllowanceMinutes }).toISO()!,
     weekStart: weekStartFor(serviceDate, cfg.schedule.weekStartsOn),
     rosterVersion: r.version,

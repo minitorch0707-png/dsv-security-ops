@@ -50,10 +50,12 @@ export type RosterVersion = {
 };
 
 export type GraceRules = {
-  /** Minutes before scheduled start a start-of-shift checklist is accepted as on time. */
+  /** Minutes before scheduled start a checklist is still accepted (earlier ones are flagged for review). */
   earlyAllowanceMinutes: number;
   /** Minutes after scheduled start before the checklist is "late"; also when Missing is flagged. */
   dueAfterStartMinutes: number;
+  /** Minutes after the shift ENDS before the end-of-shift checklist is late / Missing. Default 60. */
+  dueAfterEndMinutes?: number;
   /** Submissions more than this long after start are still assigned but flagged for review. */
   reviewIfLaterThanHours: number;
   /** Submissions more than this long before start are flagged (likely wrong date). */
@@ -110,10 +112,10 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
   configVersion: 'cfg-2026.12.0',
   roster: [
     {
-      version: 'R2026-1-EXAMPLE',
+      version: 'R2026-1',
       effectiveFrom: '2026-01-01',
       effectiveTo: null,
-      exampleTimes: true,
+      exampleTimes: false,
       shifts: [
         { type: 'weekday_morning', code: '01', label: 'Weekday morning', start: '07:00', durationMinutes: 480, startWeekdays: [1, 2, 3, 4, 5], serviceDateOffsetDays: 0 },
         { type: 'weekday_afternoon', code: '02', label: 'Weekday afternoon', start: '15:00', durationMinutes: 480, startWeekdays: [1, 2, 3, 4, 5], serviceDateOffsetDays: 0 },
@@ -124,7 +126,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       overrides: [],
     },
   ],
-  grace: { earlyAllowanceMinutes: 60, dueAfterStartMinutes: 60, reviewIfLaterThanHours: 72, reviewIfEarlierThanHours: 12 },
+  grace: { earlyAllowanceMinutes: 60, dueAfterStartMinutes: 60, dueAfterEndMinutes: 60, reviewIfLaterThanHours: 72, reviewIfEarlierThanHours: 12 },
   alerts: {
     rulesVersion: 'rules-1',
     urgentChecks: ['exterior_lighting', 'cctv'],

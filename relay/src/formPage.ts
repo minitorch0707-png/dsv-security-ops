@@ -8,7 +8,7 @@ export const formHtml = () => `<!DOCTYPE html><html lang="en"><head><meta charse
 <main><header><div class="wm">DSV</div><h1>${esc(FORM_TITLE)}</h1><p class="desc">${esc(FORM_DESCRIPTION)}</p></header>
 <div class="urgent" role="note">URGENT ISSUE? Phone or radio your supervisor RIGHT NOW. This form is read later and is not an alarm.</div>
 <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" name="website" tabindex="-1" autocomplete="off"></label></div>
-<div id="app" aria-live="polite"><p>Loading…</p></div></main><script src="/form.js"></script></body></html>`;
+<div id="app" aria-live="polite"><p>Loading…</p></div></main><script src="/form.js?v=${esc(FORM_SCHEMA_VERSION)}"></script></body></html>`;
 
 export const schemaJson = () => JSON.stringify({ version: FORM_SCHEMA_VERSION, sections: SECTIONS, questions: QUESTIONS, statusHelp: CHECK_STATUS_HELP, confirmation: CONFIRMATION_MESSAGE });
 
@@ -38,12 +38,16 @@ export const FORM_JS = `
 (function(){
 'use strict';
 var S, state={answers:{}, path:['A'], idx:0, submissionId:null};
+var FORMV='${FORM_SCHEMA_VERSION}';
 var app=document.getElementById('app');
 function el(t,a,c){var e=document.createElement(t);if(a)for(var k in a){if(k==='text')e.textContent=a[k];else e.setAttribute(k,a[k]);}(c||[]).forEach(function(x){if(x)e.appendChild(x)});return e}
 function uuid(){return (crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)}))}
-function sectionPath(t,h){if(t==='shift_update')return['A','D','Z'];if(t==='correction')return['A','E','Z'];if(t==='start_checklist')return h==='yes'?['A','B','C_flag','C','Z']:['A','B','C_flag','Z'];return['A']}
+function flagged(){return S.questions.filter(function(q){return q.key.indexOf('check.')===0&&(state.answers[q.key]==='issue_found'||state.answers[q.key]==='not_checked')})}
+function sectionPath(t){if(t==='shift_update')return['A','D','Z'];if(t==='correction')return['A','E','Z'];if(t==='start_checklist')return flagged().length?['A','B','F','Z']:['A','B','Z'];return['A']}
 function visible(q){if(!q.showIf)return true;return q.showIf.in.indexOf(state.answers[q.showIf.key])>=0}
 function qs(sec){return S.questions.filter(function(q){return q.section===sec&&visible(q)})}
+function all(sec){return S.questions.filter(function(q){return q.section===sec})}
+function qid(k){return 'q-'+k.replace(/\\W/g,'_')}
 function render(){
   app.innerHTML='';
   var secId=state.path[state.idx];var sec=S.sections.filter(function(s){return s.id===secId})[0];
@@ -51,7 +55,8 @@ function render(){
   var box=el('section',{'aria-labelledby':'h-'+secId},[el('h2',{id:'h-'+secId,text:sec.title})]);
   if(sec.description)box.appendChild(el('p',{class:'help',text:sec.description}));
   if(secId==='A'&&S.suggest){box.appendChild(el('div',{class:'suggest',text:'Suggested from the roster and the current time: '+label('shift_type',S.suggest.shift_type)+' that started '+S.suggest.shift_start_date+'. Change it if you are reporting a different shift.'}))}
-  qs(secId).forEach(function(q){box.appendChild(renderQ(q))});
+  if(secId==='F'){box.appendChild(el('p',{class:'suggest',text:'You flagged: '+flagged().map(function(q){return q.title}).join(', ')}))}
+  all(secId).forEach(function(q){var w=renderQ(q);if(!visible(q))w.style.display='none';box.appendChild(w)});
   app.appendChild(box);
   var nav=el('div',{class:'nav'});
   if(state.idx>0){var b=el('button',{type:'button',class:'secondary',text:'Back'});b.onclick=function(){state.idx--;render()};nav.appendChild(b)}else nav.appendChild(el('span'));
@@ -62,7 +67,7 @@ function render(){
 }
 function label(k,code){var q=S.questions.filter(function(x){return x.key===k})[0];var c=(q&&q.choices||[]).filter(function(c){return c.code===code})[0];return c?c.label:code}
 function renderQ(q){
-  var id='q-'+q.key.replace(/\\W/g,'_');var wrap=el('div',{class:'q'+(q.section==='B'?' status':''),id:id});
+  var id='q-'+q.key.replace(/\\W/g,'_');var wrap=el('div',{class:'q'+(q.key.indexOf('check.')===0?' status':q.showIf?' followup':''),id:id});
   var t=el('div',{class:'qt',id:id+'-t',text:q.title});if(q.required)t.appendChild(el('span',{class:'req',text:' *','aria-hidden':'true'}));wrap.appendChild(t);
   if(q.help)wrap.appendChild(el('div',{class:'help',id:id+'-h',text:q.help}));
   var v=state.answers[q.key];
@@ -71,7 +76,9 @@ function renderQ(q){
     q.choices.forEach(function(c){var i=el('input',{type:multi?'checkbox':'radio',name:q.key,value:c.code});
       if(multi?(v||[]).indexOf(c.code)>=0:v===c.code)i.checked=true;
       i.onchange=function(){if(multi){var cur=(state.answers[q.key]||[]).filter(function(x){return x!==c.code});if(i.checked)cur.push(c.code);state.answers[q.key]=cur}else state.answers[q.key]=c.code;
-        if(q.key==='update_attention'){render()}};
+        if(q.key==='update_attention'){render();return}
+        S.questions.forEach(function(d){if(d.showIf&&d.showIf.key===q.key){var w=document.getElementById(qid(d.key));if(w){var on=visible(d);w.style.display=on?'':'none';if(on){var t=w.querySelector('textarea,input');if(t)t.focus()}}}});
+        recompute();var pr=app.querySelector('.progress');if(pr)pr.textContent='Step '+(state.idx+1)+' of '+state.path.length};
       g.appendChild(el('label',{},[i,el('span',{text:c.label})]))});
     wrap.appendChild(g);
   }else{
@@ -91,12 +98,10 @@ function validate(sec){
     else if(!empty&&q.format==='time_hhmm'&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v))msg='Use 24-hour HH:MM, or leave blank.';
     else if(!empty&&q.format==='local_datetime'&&!/^\\d{4}-\\d{2}-\\d{2} ([01]\\d|2[0-3]):[0-5]\\d$/.test(v))msg='Use YYYY-MM-DD HH:MM, or leave blank.';
     e.textContent=msg;w.classList.toggle('invalid',!!msg);if(msg){ok=false;if(!first)first=w}});
-  if(sec==='C_flag'&&state.answers.has_issue==='no'){var bad=S.questions.filter(function(q){return q.section==='B'&&(state.answers[q.key]==='issue_found'||state.answers[q.key]==='not_checked')});
-    if(bad.length&&!confirm('You marked '+bad.length+' check(s) as Issue found or Not checked. Choose "Yes" to record details. Continue with "No" anyway? (Managers will still see the issue.)')){ok=false}}
   if(first)first.scrollIntoView({block:'center'});
   return ok;
 }
-function recompute(){var p=sectionPath(state.answers.submission_type,state.answers.has_issue);var cur=state.path[state.idx];state.path=p;state.idx=Math.max(0,p.indexOf(cur))}
+function recompute(){var p=sectionPath(state.answers.submission_type);var cur=state.path[state.idx];state.path=p;state.idx=Math.max(0,p.indexOf(cur))}
 function payload(){var keep={};var secs=state.path;S.questions.forEach(function(q){if(secs.indexOf(q.section)>=0&&visible(q)&&state.answers[q.key]!==undefined){var v=state.answers[q.key];keep[q.key]=Array.isArray(v)?JSON.stringify(v):v}});return keep}
 function submit(btn){
   if(!state.submissionId)state.submissionId=uuid();
@@ -114,7 +119,7 @@ function done(r){
   var again=el('button',{type:'button',text:'Start another entry'});again.onclick=function(){state.answers={};state.path=['A'];state.idx=0;state.submissionId=null;render()};
   s.appendChild(again);app.appendChild(s);
 }
-fetch('/schema.json').then(function(r){return r.json()}).then(function(j){S=j;
+fetch('/schema.json?v='+encodeURIComponent(FORMV)).then(function(r){return r.json()}).then(function(j){S=j;
   var d=new Date(),p=function(n){return (n<10?'0':'')+n};state.answers.shift_start_date=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());render()}).catch(function(){app.textContent='Could not load the form. Check your connection and reload.'});
 })();
 `;

@@ -197,10 +197,11 @@ function bootDesktop() {
     const r = link && routeFromDeepLink(link);
     if (r) win.webContents.send('dsv:navigate', r);
 
-    // While the app is open it keeps coverage/exception state fresh. Nothing is fetched from the network.
-    const tick = async () => { await runCycle(rt, { holder: `desktop:${process.pid}` }).catch((e) => console.error('cycle failed', e?.message)); };
+    // While the app is open it checks the form every minute, so a submitted form shows up in Issues and the
+    // briefing within about a minute. (The background job, for when the window is closed, runs every 5 minutes.)
+    const tick = async () => { await runCycle(rt, { holder: `desktop:${process.pid}`, everyMinutes: 1 }).catch((e) => console.error('cycle failed', e?.message)); };
     setTimeout(tick, 3000);
-    timer = setInterval(tick, rt.app.sync.intervalMinutes * 60_000);
+    timer = setInterval(tick, 60_000);
   });
 
   app.on('window-all-closed', async () => {

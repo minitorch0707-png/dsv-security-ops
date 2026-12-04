@@ -66,7 +66,7 @@ describe('ingest', () => {
   it('late after-midnight report keeps its scheduled shift and week', () => {
     const db = fresh();
     const s = findSlotsByStart(cfg, '2026-11-29', 'weekday_overnight')[0]; // Sun 23:00 → Monday 11-30
-    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: 95 })); // 00:35 local Monday
+    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: 600 })); // 09:00 local Monday, after the shift ended + 1 h
     const row = q(db, 'SELECT * FROM shift_reports WHERE id = ?', r.reportId)[0];
     expect(row.service_date).toBe('2026-11-30');
     expect(row.week_start).toBe('2026-11-30');
@@ -196,5 +196,37 @@ describe('synthetic example week (one-page fixture)', () => {
     expect(facts.highlights[0].text).toMatch(/^10 of 19 expected shifts submitted; missing: .* and 7 more\. We don't know what happened on the missing shifts\.$/);
     expect(facts.highlights[1].text).toBe('Nothing unresolved. No problems reported in the 10 reports received.');
     expect(facts.brief.limitedByCoverage).toBe(true);
+  });
+});
+
+describe('end-of-shift form (1.2): deficiencies go straight to follow-up', () => {
+  const answers = (s: ReturnType<typeof slot>, extra: Record<string, string>) => {
+    const a: Record<string, string> = { guard_name: 'Guard (TEST)', submission_type: 'start_checklist', shift_start_date: s.startLocalDate, shift_type: s.shiftType, attestation: 'confirmed' };
+    for (const k of ['perimeter_fence', 'loaded_trailer_security', 'exterior_dock_doors', 'personnel_access_doors', 'cctv', 'truck_security', 'unloaded_unattended_trailers', 'facility_observations', 'yard_and_barriers', 'exterior_lighting', 'site_gates']) a[`check.${k}`] = 'good';
+    return { ...a, ...extra };
+  };
+  it('one follow-up item per flagged check, with the guard\'s note; urgent when out of service', () => {
+    const db = fresh();
+    const s = slot('2026-12-01', 'weekday_afternoon');
+    const e = envelope({ responseId: 'se-1', upn: 'g@example.test', name: 'Guard (TEST)', submittedUtc: '2026-12-01T22:30:00.000Z', answers: answers(s, {
+      'check.exterior_lighting': 'issue_found', 'note.exterior_lighting': 'Pole L-9 north lot is out (TEST)',
+      'check.loaded_trailer_security': 'not_checked', 'note.loaded_trailer_security': 'Yard closed for snow clearing (TEST)',
+      followup_urgency: 'outage', followup_action: 'Radioed the supervisor', followup_told: 'yes',
+    }) });
+    const r = ingest(db, cfg, e);
+    expect(r.status).toBe('accepted');
+    const ex = q(db, "SELECT check_key, urgent, title FROM exceptions WHERE kind != 'coverage' ORDER BY check_key");
+    expect(ex.map((x) => x.check_key)).toEqual(expect.arrayContaining(['exterior_lighting', 'loaded_trailer_security']));
+    expect(ex.find((x) => x.check_key === 'exterior_lighting').urgent).toBe(1);
+    const rec = q(db, 'SELECT normalized_json FROM shift_reports WHERE id = ?', r.reportId)[0];
+    expect(rec.normalized_json).toContain('Pole L-9 north lot is out (TEST)');
+    expect(rec.normalized_json).toContain('Radioed the supervisor');
+  });
+  it('all good: no follow-up items and no review issues', () => {
+    const db = fresh();
+    const s = slot('2026-12-01', 'weekday_afternoon');
+    const r = ingest(db, cfg, envelope({ responseId: 'se-2', upn: 'g@example.test', name: 'Guard (TEST)', submittedUtc: '2026-12-01T22:30:00.000Z', answers: answers(s, { other_notes: 'Quiet shift' }) }));
+    expect(r.status).toBe('accepted');
+    expect(q(db, "SELECT COUNT(*) c FROM exceptions WHERE kind = 'security'")[0].c).toBe(0);
   });
 });

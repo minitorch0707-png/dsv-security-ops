@@ -26,8 +26,8 @@ export function Exceptions({ focus }: { focus?: string }) {
           <table className="tbl"><thead><tr><th>Priority</th><th>Issue</th><th>What happened</th><th>Status</th><th>Owner / due</th><th>Shift records</th><th>Timeline</th><th /></tr></thead><tbody>
             {rows.map((e) => <tr key={e.id} className={focus === e.display_id ? 'focusrow' : ''}>
               <td><Chip tone={sevTone(e.severity)}>{e.severity}</Chip></td>
-              <td><div><b>{e.title.replace(/: issue found$/i, '')}</b></div><RefLink kind="exception" id={e.display_id} /></td>
-              <td className="small">{e.detail ? `“${e.detail}”` : <span className="muted">{e.kind === 'coverage' ? 'No start-of-shift report received' : '—'}</span>}</td>
+              <td><div><b>{e.title.replace(/: (issue found|deficiency)$/i, '')}</b></div><RefLink kind="exception" id={e.display_id} /></td>
+              <td className="small">{e.detail ? `“${e.detail}”` : <span className="muted">{e.kind === 'coverage' ? 'No end-of-shift report received' : '—'}</span>}</td>
               <td><Chip tone={e.status === 'resolved' ? 'ok' : e.status === 'open' ? (e.urgent ? 'urgent' : 'bad') : 'warn'}>{ISSUE_STATUS_LABEL[e.status] ?? e.status}</Chip></td>
               <td className="small">{e.owner ?? <span className="muted">no owner</span>}{e.due_date ? <><br />due {e.due_date}</> : null}</td>
               <td className="small">{e.occurrences.map((o: any) => o.display_id ? <div key={o.report_id}><RefLink kind="report" id={o.display_id} /></div> : <div key={o.slot_key}><RefLink kind="slot" id={o.slot_key}>{o.slot_key.split('|').slice(1, 3).join(' ')}</RefLink></div>)}</td>

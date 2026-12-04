@@ -40,7 +40,7 @@ export function Briefing({ tab: initial }: { tab?: string }) {
   const [showFull, setShowFull] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { const t = setInterval(reload, 30_000); return () => clearInterval(t); }, [reload]);
+  useEffect(() => { const t = setInterval(reload, 15_000); return () => clearInterval(t); }, [reload]);
   useEffect(() => { if (initial && ['daily', 'weekToDate', 'final'].includes(initial)) setTab(initial as Tab); }, [initial]);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="loading">Loading…</div>;

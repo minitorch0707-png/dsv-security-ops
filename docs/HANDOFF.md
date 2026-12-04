@@ -24,7 +24,7 @@ Downloads: GitHub → **Releases** (latest `v…-pilot`). Check the file against
    `npm run relay:pair-code -- --minutes 60 --label "Manager PC"` (from the repo, signed in with `npx wrangler login`).
 2. App → **Setup → Connect the guard form**: paste the form address and the code → **Pair this computer**. An expired or already-used code is reported in plain words; make a new one. Guards never need a code. The app creates its own private key, keeps it in the OS secure store (Keychain / Windows DPAPI) and sends the relay only its hash.
 3. The QR appears (**Open form / Copy link / Print QR**). Print it and post it at the guard station.
-4. **Shift times → Confirm** (briefings wait until you do). **Background job → Install** (Windows Task Scheduler / Mac LaunchAgent, every 5 min while you are logged on). **Final weekly PDFs folder** → choose (default `Documents/DSV Weekly Briefings`).
+4. **Background job → Install** (Windows Task Scheduler / Mac LaunchAgent, every 5 min while you are logged on). **Final weekly PDFs folder** → choose (default `Documents/DSV Weekly Briefings`).
 5. **Local AI (optional):** install Ollama from ollama.com, open it, then *Download approved model* (qwen3:4b, ~2.5 GB once) → **Test now**. Without it, everything still works; briefings say "template".
 6. Test: submit one form named `… (TEST SUBMISSION)` from a phone, watch it arrive on its own, check it, then *Export archive* and *Clear all records* before real use.
 

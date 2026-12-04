@@ -74,7 +74,7 @@ th { font-size: 9px; text-transform: uppercase; color: #444; }
 <div>${snap.sync.source === 'forms-import' ? 'Responses imported through' : 'Last sync'} ${esc(fmtLocal(snap.sync.lastSuccessUtc, z))}${snap.sync.source === 'forms-import' ? '' : ` (${esc(snap.sync.source)})`} · ${esc(stateLabel)}</div>
 <div>${snap.environment === 'demo' ? '<b>SYNTHETIC DEMO DATA</b> · ' : ''}Summary: ${esc(meta.mode === 'ollama' ? `local model ${meta.modelLabel ?? ''}` : 'deterministic template')}</div></div></div>
 ${snap.sync.stale ? `<div class="warn">${snap.sync.lastSuccessUtc ? `Input may be out of date — last successful sync ${esc(fmtLocal(snap.sync.lastSuccessUtc, z))}.` : 'No responses have been imported yet.'} Unknown shifts are shown as such.</div>` : ''}
-${snap.exampleRoster ? '<div class="muted" style="margin-top:3px">Roster clock times are configured EXAMPLES pending DSV confirmation.</div>' : ''}
+
 
 <div class="brief">
 <div class="brief-h">One-minute briefing${meta.mode === 'ollama' ? '' : ''}</div>

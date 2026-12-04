@@ -44,7 +44,7 @@ export function RecordView({ id }: { id: string }) {
           {d.exceptions.length > 0 && <table className="tbl"><tbody>{d.exceptions.map((e: any) => <tr key={e.id}><td><RefLink kind="exception" id={e.display_id} /></td><td>{e.title}</td><td><Chip tone={sevTone(e.severity)}>{e.severity}</Chip></td><td>{e.status}</td></tr>)}</tbody></table>}
         </Card>
       </div>
-      {n.checks.length > 0 && <Card title="Start-of-shift checks">
+      {n.checks.length > 0 && <Card title="Shift checks">
         <table className="tbl"><thead><tr><th>Check</th><th>Status</th></tr></thead><tbody>
           {n.checks.map((c: any) => <tr key={c.key}><td>{c.key.replace(/_/g, ' ')}</td><td><Chip tone={checkTone(c.status)}>{CHECK_STATUS_LABEL[c.status] ?? 'No answer'}</Chip></td></tr>)}
         </tbody></table>

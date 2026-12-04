@@ -94,7 +94,7 @@ export function ingest(db: DB, cfg: SiteConfig, env: IntakeEnvelope, now: Clock 
         const others = activeStartReportsForSlot(db, slot.slotKey);
         if (others.length) {
           status = 'duplicate_review';
-          statusReason = `Another start-of-shift checklist already claims ${slot.displayId}; manager must choose the canonical record.`;
+          statusReason = `Another end-of-shift checklist already claims ${slot.displayId}; manager must choose the canonical record.`;
           for (const o of others) {
             if (o.status !== 'duplicate_review') {
               db.prepare("UPDATE shift_reports SET status = 'duplicate_review', status_reason = ?, updated_at_utc = ? WHERE id = ?").run('Collision: a second submission claims this slot.', t, o.id);
@@ -122,7 +122,7 @@ export function ingest(db: DB, cfg: SiteConfig, env: IntakeEnvelope, now: Clock 
       }
       if (parent && !slot && parent.slot_key) slot = slotFromKey(cfg, parent.slot_key);
       status = parent ? 'linked' : 'pending_link';
-      if (!parent) issues.push({ code: 'unlinked_update', severity: 'info', message: 'Update not yet linked to a start-of-shift report; linked by site/date/shift when one exists.' });
+      if (!parent) issues.push({ code: 'unlinked_update', severity: 'info', message: 'Update not yet linked to an end-of-shift report; linked by site/date/shift when one exists.' });
       const anchor = parent?.display_id ?? slot?.displayId ?? `${base}-INTAKE-${intakeId.slice(0, 8).toUpperCase()}`;
       displayId = uniqueDisplayId(db, anchor.replace(/-X\d+$/, ''), 'U');
     } else if (n.submissionType === 'correction') {

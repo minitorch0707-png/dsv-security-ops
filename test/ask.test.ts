@@ -42,7 +42,7 @@ describe('Ask: real questions over the archive', () => {
     const lines = a.answer.split('\n');
     expect(lines[0]).toBe('2 unresolved issues, most important first:');
     expect(lines[1]).toMatch(new RegExp(`^1\\. URGENT: Exterior lights — ".*"\\. First reported Mon Nov 23 \\d\\d:\\d\\d, on 2 shifts; not yet acknowledged; owner Facilities \\(J\\. Doe\\)\\. \\[${lightEx}\\]`));
-    expect(a.answer).toMatch(/Missing reports in the last 7 days \(6\): Wed Nov 25 afternoon \[DSV-BRA-20261125-02\]/);
+    expect(a.answer).toMatch(/Missing reports in the last 7 days \(5\): Wed Nov 25 afternoon \[DSV-BRA-20261125-02\]/);
     expect(a.sources.find((s) => s.displayId === lightEx)?.kind).toBe('exception');
     expect(a.sources.find((s) => s.displayId === 'DSV-BRA-20261125-02')?.kind).toBe('slot');
   });
@@ -81,7 +81,7 @@ describe('Ask: real questions over the archive', () => {
   it('answers about one record, and says when the records do not establish an answer', async () => {
     const { db } = seeded();
     const r = await q(db, 'Tell me about DSV-BRA-20261126-01');
-    expect(r.answer).toMatch(/^\[DSV-BRA-20261126-01\] Start-of-shift checklist for Thu Nov 26 morning, submitted Thu Nov 26 \d\d:\d\d \(late\)/);
+    expect(r.answer).toMatch(/^\[DSV-BRA-20261126-01] End-of-shift checklist for Thu Nov 26 morning, submitted Thu Nov 26 \d\d:\d\d \(late\)/);
     const none = await q(db, 'Was the forklift damaged?');
     expect(none.established).toBe(false); expect(none.sources).toEqual([]); expect(none.answer).toMatch(/do not establish/);
     const vague = await q(db, 'What was done about the thing?');

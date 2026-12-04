@@ -25,7 +25,7 @@ describe('hosted relay', () => {
   it('serves the public phone form and schema without any credential', async () => {
     const f = await fetch(`${base}/f`); const html = await f.text();
     expect(f.status).toBe(200);
-    expect(html).toContain('Daily Shift Security Checklist');
+    expect(html).toContain('End-of-Shift Security Checklist');
     expect(html).toMatch(/phone or radio your supervisor/i);
     expect((await fetch(`${base}/form.js`)).status).toBe(200);
     expect((await (await fetch(`${base}/schema.json`)).json()).questions.length).toBeGreaterThan(30);

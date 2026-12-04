@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { FORM_SCHEMA_VERSION, QUESTIONS } from '../../core/form-schema';
+import { FORM_SCHEMA_VERSION, ALL_QUESTIONS } from '../../core/form-schema';
+const QUESTIONS = ALL_QUESTIONS.filter((q) => !q.key.startsWith('note.')); // per-check notes share one title
 import type { IntakeEnvelope } from '../../core/types';
 
 /**
@@ -42,6 +43,8 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
+/** Answer labels used by form 1.1, so older Microsoft Forms exports still import. */
+const OLD_LABELS: Record<string, string> = { 'Issue found': 'issue_found', 'Start-of-shift checklist': 'start_checklist', 'Add a shift update': 'shift_update' };
 const byTitle = new Map(QUESTIONS.map((q) => [q.title.trim().toLowerCase(), q]));
 const byKey = new Map(QUESTIONS.map((q) => [q.key, q]));
 
@@ -50,9 +53,9 @@ export function toCode(key: string, v: string): unknown {
   if (!q?.choices) return v;
   if (q.type === 'multi_choice') {
     const parts = v.startsWith('[') ? (JSON.parse(v) as string[]) : v.split(';').map((x) => x.trim()).filter(Boolean);
-    return parts.map((p) => q.choices!.find((c) => c.label === p || c.code === p)?.code ?? p);
+    return parts.map((p) => q.choices!.find((c) => c.label === p || c.code === p)?.code ?? OLD_LABELS[p] ?? p);
   }
-  return q.choices.find((c) => c.label === v || c.code === v)?.code ?? v;
+  return q.choices.find((c) => c.label === v || c.code === v)?.code ?? OLD_LABELS[v] ?? v;
 }
 
 export type ImportRowError = { row: number; message: string };

@@ -349,7 +349,9 @@ def('openForm', 'viewer', async (rt, _p, _u, host) => { const u = formUrlOf(rt);
 def('qr', 'viewer', async (rt) => { const u = formUrlOf(rt); return { url: u || null, qr: u ? await QRCode.toDataURL(u, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null }; });
 def('copyText', 'viewer', (_rt, p, _u, host) => { host.copyText(str(p.text, 2000)); return { ok: true }; });
 def('liveBriefing', 'viewer', (rt, p) => { const l = getLive(rt.db, oneOf(p.kind, ['daily', 'weekToDate'] as const)); if (!l) throw new Error('No live briefing yet — it appears after the first submission arrives.'); return l; });
-def('ask', 'viewer', async (rt, p) => ask(rt.db, rt.site, { question: str(p.question, 500), context: p.context && typeof p.context === 'object' ? sanitizeContext(p.context) : {}, ai: rt.app.ai }));
+// Ask answers straight from the records, instantly. Local AI (Ollama) is not used here: on a laptop CPU it
+// took minutes per question and only reworded what was already computed.
+def('ask', 'viewer', async (rt, p) => ask(rt.db, rt.site, { question: str(p.question, 500), context: p.context && typeof p.context === 'object' ? sanitizeContext(p.context) : {}, ai: { ...rt.app.ai, enabled: false } }));
 def('exportArchive', 'manager', async (rt, _p, user, host) => {
   const at = new Date().toISOString();
   const saved = await host.saveFile(`DSV-${rt.site.siteId}-archive-${at.slice(0, 10)}.json`, archiveJson(rt.db, { site: rt.site.siteId, app: APP_VERSION, exportedAtUtc: at }), [{ name: 'JSON archive', extensions: ['json'] }]);
@@ -430,8 +432,6 @@ def('importHistory', 'viewer', (rt) => rt.db.prepare("SELECT at_utc, actor, enti
 /** One click: publish (or revise) the weekly briefing for the week containing `anchor` and save it as a PDF anyone can open. */
 def('weeklyPdf', 'manager', async (rt, p, user, host) => {
   const per = periodFor(rt.site, 'weekly', date(p.anchor));
-  const unconfirmed = rt.env === 'dsv' && rt.site.roster.some((r) => r.exampleTimes);
-  if (unconfirmed) return { status: 'refused', reason: 'Shift times have not been confirmed yet, so late/missing shifts cannot be judged.' };
   const hasData = !!rt.db.prepare('SELECT 1 FROM intake_records LIMIT 1').get();
   if (!hasData) return { status: 'refused', reason: 'Nothing has been imported yet.' };
   const common = { cadence: 'weekly' as const, periodStart: per.start, environment: rt.env, actor: user.upn, ai: rt.app.ai, leases: rt.leases, holder: `desktop:${process.pid}` };
@@ -499,7 +499,7 @@ export async function signageHtml(url: string, postLabel: string, demo: boolean)
 ${demo ? '<div class="demo">SYNTHETIC DEMO SIGN — not for posting at a DSV site</div>' : ''}
 <div class="band">${logoBlock('white', 154)}</div><div class="t">Daily Shift Security Checklist</div><div class="s">Scan at the start of every shift — weekdays and weekends</div>
 <img class="qr" alt="QR code for the guard checklist" src="${qr}">
-<div class="steps"><ol><li>Open your phone camera and scan the code.</li><li>Type your name or employee ID.</li><li>Choose <b>Start-of-shift checklist</b>, or add an update / correction later.</li></ol></div>
+<div class="steps"><ol><li>Open your phone camera and scan the code.</li><li>Type your name or employee ID.</li><li>Choose <b>End-of-shift checklist</b>, or add an update / correction later.</li></ol></div>
 <div class="url">${esc(url)}</div>
 <div class="post">Post: ${esc(postLabel)}</div>
 <div class="urgent">URGENT ISSUE? Call or radio your supervisor RIGHT NOW. This form is read later by managers and is not an alarm.</div>

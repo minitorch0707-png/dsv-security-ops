@@ -158,12 +158,6 @@ describe('publication', () => {
     expect(db.prepare("SELECT * FROM audit_events WHERE action = 'briefing_published'").all()).toHaveLength(1);
   });
 
-  it('DSV production refuses to publish from the example roster', async () => {
-    const db = seeded();
-    const r = await publishPeriod(db, cfg, { cadence: 'weekly', periodStart: EXAMPLE_WEEK, environment: 'dsv', trigger: 'scheduled', actor: 'w', ai: DEFAULT_AI_CONFIG, leases: leasesFor(db), holder: 'h', now: () => CUTOFF });
-    expect(r.status).toBe('refused');
-  });
-
   it('daily on-demand snapshot works for a weekday (3 slots) and a weekend day (2 slots)', async () => {
     const db = seeded();
     for (const [d, n] of [['2026-11-24', 3], ['2026-11-28', 2]] as const) {

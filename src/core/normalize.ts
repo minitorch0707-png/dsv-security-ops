@@ -1,6 +1,6 @@
 import { DateTime } from 'luxon';
 import {
-  ATTESTATION_TEXT, ATTESTATION_VERSION, CHECKS, FORM_SCHEMA_VERSION, QUESTIONS, sectionPath,
+  ATTESTATION_TEXT, ATTESTATION_VERSION, CHECKS, FORM_SCHEMA_VERSION, ALL_QUESTIONS, expandShiftEndAnswers, sectionPath,
   type CheckStatus, type ShiftType, type SubmissionType,
 } from './form-schema';
 import type { SiteConfig } from './config';
@@ -33,7 +33,7 @@ export function strictDate(v: unknown): string | null {
 }
 
 function choiceCodes(key: string): string[] {
-  return QUESTIONS.find((q) => q.key === key)?.choices?.map((c) => c.code) ?? [];
+  return ALL_QUESTIONS.find((q) => q.key === key)?.choices?.map((c) => c.code) ?? [];
 }
 
 /**
@@ -41,7 +41,8 @@ function choiceCodes(key: string): string[] {
  * problems become ValidationIssues so the original is preserved and routed for review.
  */
 export function normalizeAnswers(env: IntakeEnvelope): NormalizedSubmission {
-  const a = env.answers;
+  // End-of-shift answers (form 1.2) are expanded into the archive's long-standing fields; 1.1 answers pass through.
+  const a = expandShiftEndAnswers(env.answers) as IntakeEnvelope['answers'];
   const issues: ValidationIssue[] = [];
   if (env.schemaVersion.split('.')[0] !== FORM_SCHEMA_VERSION.split('.')[0]) {
     issues.push({ code: 'unknown_schema_version', severity: 'error', message: `Schema ${env.schemaVersion} is not compatible with ${FORM_SCHEMA_VERSION}` });
