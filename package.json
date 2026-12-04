@@ -1,7 +1,7 @@
 {
   "name": "dsv-security-ops",
-  "version": "0.3.2",
-  "description": "DSV Security Operations \u2014 shift reporting (internal pilot)",
+  "version": "0.3.3",
+  "description": "DSV Security Operations — shift reporting (internal pilot)",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
