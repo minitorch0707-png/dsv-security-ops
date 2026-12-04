@@ -35,6 +35,15 @@ Downloads: GitHub → **Releases** (latest `v…-pilot`). Check the file against
 4. Shut down the pilot: in the owner's account run `npm run relay:pair-code -- --config wrangler.pilot.toml --revoke-all` and delete the `dsv-shift-form` Worker and D1 database in the Cloudflare dashboard.
 - Lost/replaced computer: `--revoke-all`, then re-pair the remaining computers.
 
+## Two or more computers (e.g. the manager and the security supervisor)
+
+Install the app on each computer and pair each one with **its own** pairing code (a code works once). Every
+paired computer collects every form, so the briefings, morning handover, audit folder and follow-up log match.
+Follow-up actions (acknowledge, assign, note, close) are shared: an item closed on the supervisor's computer
+shows as closed on the manager's, with the supervisor's name and the time. Type your name in Setup → "Who uses
+this computer" so it appears on your actions. Turn email on on one computer (if both have it on, each email is
+still sent only once).
+
 ## Audit folder and email
 
 - **Audit folder:** every form is saved automatically to `Documents/DSV Shift Forms/<year>/<month>/` as a dated PDF plus a JSON file with every answer. Setup → "Audit folder" shows it and can move it (for example to a shared drive).
