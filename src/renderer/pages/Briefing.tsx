@@ -5,7 +5,9 @@ import { FormQr } from '../components/FormQr';
 import { Card, Chip, ErrorBox, HtmlFrame, Toast, useLoad } from '../components/ui';
 import { BRIEFING_KIND_LABEL } from '../../core/labels';
 
-type Tab = 'daily' | 'weekToDate' | 'final';
+type Tab = 'daily' | 'handover' | 'weekToDate' | 'final';
+const TABS: Tab[] = ['daily', 'handover', 'weekToDate', 'final'];
+const TAB_LABEL: Record<Tab, string> = { ...BRIEFING_KIND_LABEL, handover: 'Morning handover' };
 
 /** The one reason the briefing is empty or may be out of date, in plain words, with where to go. */
 export function stateReason(d: any): { tone: 'bad' | 'warn' | 'info'; text: string; link?: [string, string] } | null {
@@ -34,18 +36,31 @@ function Freshness({ d, gen, lastSync }: { d: any; gen?: string; lastSync?: stri
   );
 }
 
+function HandoverView() {
+  const { data, loading } = useLoad(() => api('handover'), []);
+  if (loading && !data) return <div className="loading">Loading…</div>;
+  if (!data) return <Card title="Morning handover"><p className="muted">The first morning handover is built at the handover time (06:00 unless changed in Setup → Email). It covers every form received since the previous one: each shift's deficiencies in the guard's words, checks not done, comments, what is still open and what was closed.</p></Card>;
+  const c = data.counts;
+  return (
+    <Card title={<>Morning handover <span className="muted">· {fmtDay(data.date)}</span></>}>
+      <p><strong>{c.forms} form(s) · {c.deficiencies} deficienc{c.deficiencies === 1 ? 'y' : 'ies'}{c.urgent ? ` (${c.urgent} urgent)` : ''} · {c.missing} missing · {c.open} open · {c.closed} closed</strong></p>
+      <HtmlFrame html={data.html} title="Morning handover" height={900} />
+    </Card>
+  );
+}
+
 export function Briefing({ tab: initial }: { tab?: string }) {
   const { data, error, reload } = useLoad(() => api('overview'), []);
-  const [tab, setTab] = useState<Tab>((['daily', 'weekToDate', 'final'].includes(initial ?? '') ? initial : 'daily') as Tab);
+  const [tab, setTab] = useState<Tab>((TABS.includes(initial as Tab) ? initial : 'daily') as Tab);
   const [showFull, setShowFull] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setInterval(reload, 15_000); return () => clearInterval(t); }, [reload]);
-  useEffect(() => { if (initial && ['daily', 'weekToDate', 'final'].includes(initial)) setTab(initial as Tab); }, [initial]);
+  useEffect(() => { if (initial && TABS.includes(initial as Tab)) setTab(initial as Tab); }, [initial]);
   if (error) return <div className="page"><ErrorBox error={error} /></div>;
   if (!data) return <div className="loading">Loading…</div>;
   const reason = stateReason(data);
-  const b = tab === 'final' ? data.briefing : data.live[tab];
+  const b = tab === 'handover' ? null : tab === 'final' ? data.briefing : data.live[tab];
   const exportPdf = async () => {
     setBusy(true);
     try { const r = tab === 'final' ? await api('export', { kind: 'briefingPdf', id: b.id }) : await api('exportLivePdf', { kind: tab }); setToast(r.saved ? `PDF saved: ${r.saved}` : 'Cancelled'); }
@@ -61,14 +76,14 @@ export function Briefing({ tab: initial }: { tab?: string }) {
         <div><h1>Briefing</h1><Freshness d={data} gen={b?.generatedAtUtc} lastSync={b?.lastSyncUtc} /></div>
         <div className="actions">
           <div className="seg" role="tablist" aria-label="Which briefing">
-            {(['daily', 'weekToDate', 'final'] as Tab[]).map((k) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setShowFull(false); }}>{BRIEFING_KIND_LABEL[k]}</button>)}
+            {TABS.map((k) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => { setTab(k); setShowFull(false); }}>{TAB_LABEL[k]}</button>)}
           </div>
         </div>
       </div>
 
       {reason && <div className={`alert alert-${reason.tone}`} role="status">{reason.text} {reason.link && <a href={reason.link[0]}>{reason.link[1]} →</a>}</div>}
 
-      {b ? <>
+      {tab === 'handover' ? <HandoverView /> : b ? <>
         <Card title={<>{BRIEFING_KIND_LABEL[tab]} <span className="muted">· {period}</span>{tab === 'final' && <> <span className="muted">· revision {b.revision}</span> <Chip tone={b.state === 'published' ? 'ok' : 'warn'}>{b.state === 'published' ? 'Final' : b.state.replace(/_/g, ' ')}</Chip></>}{tab !== 'final' && <> <Chip tone="info">updates automatically</Chip></>}</>}
           actions={<>{wording}<button className="btn-ghost" onClick={exportPdf} disabled={busy}>Export PDF</button></>}>
           {b.highlights ? <BriefBullets highlights={b.highlights} /> : <p className="muted">This briefing was made by an older version; open the full briefing below.</p>}
@@ -84,7 +99,7 @@ export function Briefing({ tab: initial }: { tab?: string }) {
           {tab !== 'final' && <p className="small muted" style={{ marginTop: 8 }}>Live briefing from {b.recordCount} record(s). It is rebuilt when new or late reports or corrections arrive. The final weekly briefing is saved automatically on {fmt(data.expectedBriefing.scheduledUtc)}.</p>}
           {tab === 'final' && data.finals[0] && <p className="small muted" style={{ marginTop: 8 }}>Saved automatically to {data.finals[0].pdf ?? data.finals[0].html}{data.finals[0].pdfError ? ` (PDF: ${data.finals[0].pdfError})` : ''}. <a href={`#/reports/${b.id}`}>Earlier weeks and revisions →</a></p>}
         </Card>
-      </> : <Card title={BRIEFING_KIND_LABEL[tab]}>
+      </> : <Card title={TAB_LABEL[tab]}>
         {tab === 'final'
           ? <p>No final weekly briefing yet. The first one is saved automatically on <b>{fmt(data.expectedBriefing.scheduledUtc)}</b> as a PDF in <span className="mono">{data.outputFolder ?? 'Documents/DSV Weekly Briefings'}</span> (caught up if the computer was off). Today and Week to date update as reports arrive.</p>
           : <p className="muted">{reason?.text ?? 'No briefing yet — it is built automatically after the first submission arrives.'}</p>}

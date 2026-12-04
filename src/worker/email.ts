@@ -4,21 +4,28 @@
  * holds the email provider key and only mails allow-listed recipients. The app holds no mail password,
  * and nothing is sent from anyone's personal mailbox.
  *
- * Off by default. While off, nothing is queued or sent; the Setup screen shows what would be sent.
+ * Off by default. While off, nothing is queued or sent.
  */
 import { randomUUID } from 'node:crypto';
 import { DateTime } from 'luxon';
 import { getLive } from '../store/live';
+import { detailsByCheck } from '../store/handover';
+import { SHIFT_TYPES } from '../core/form-schema';
+import { esc, fmtLocal } from '../core/render';
 import type { Runtime } from './runtime';
 
-export type EmailWhen = 'each_form' | 'daily' | 'weekly';
-export type EmailConfig = { enabled: boolean; to: string; when: EmailWhen };
-export const DEFAULT_EMAIL: EmailConfig = { enabled: false, to: '', when: 'each_form' };
-export const EMAIL_WHEN_LABEL: Record<EmailWhen, string> = {
-  each_form: 'After every form (today\'s briefing), plus the final weekly',
-  daily: 'Once a day (yesterday\'s briefing), plus the final weekly',
-  weekly: 'Only the final weekly briefing',
-};
+/**
+ * to: you (deficiency alerts, weekly summary). supervisorTo: the day supervisor (morning handover; falls back to `to`).
+ * enabledAtUtc: alerts are only sent for problems reported after email was turned on (no flood of old ones).
+ */
+export type EmailConfig = { enabled: boolean; to: string; supervisorTo: string; alerts: boolean; morning: boolean; weekly: boolean; everyForm: boolean; enabledAtUtc?: string | null };
+export const DEFAULT_EMAIL: EmailConfig = { enabled: false, to: '', supervisorTo: '', alerts: true, morning: true, weekly: true, everyForm: false, enabledAtUtc: null };
+export const EMAIL_KINDS = {
+  alerts: 'Deficiency alert — as soon as a guard reports a problem (marked URGENT when it is)',
+  morning: 'Morning handover — at the handover time, what happened on the previous shifts (to the supervisor)',
+  weekly: 'Weekly executive summary — when the final weekly briefing is saved',
+  everyForm: 'Today\'s briefing after every form (can be a lot of email)',
+} as const;
 
 const MAX_ATTEMPTS = 6;
 export const recipients = (to: string) => to.split(/[;,\s]+/).map((x) => x.trim()).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
@@ -37,13 +44,25 @@ function enqueue(rt: Runtime, key: string, p: Payload, now: string): boolean {
 }
 
 /** Called once per cycle with what changed. Returns how many emails were queued (0 while email is off). */
-export function queueBriefingEmails(rt: Runtime, o: { now: string; newForms: number; liveRebuilt: string[]; published: { cadence: 'weekly' | 'daily'; summaryId: string; html: string }[] }): number {
+export function queueBriefingEmails(rt: Runtime, o: { now: string; newForms: number; liveRebuilt: string[]; published: { cadence: 'weekly' | 'daily'; summaryId: string; html: string }[]; handover?: { date: string; html: string; counts: { deficiencies: number; urgent: number; missing: number } } | null }): number {
   const c = emailConfig(rt);
   const to = recipients(c.to);
-  if (!c.enabled || !to.length) return 0;
+  const sup = recipients(c.supervisorTo).length ? recipients(c.supervisorTo) : to;
+  if (!c.enabled || (!to.length && !sup.length)) return 0;
   const site = rt.site.displayName;
   let n = 0;
-  if (c.when === 'each_form' && o.newForms > 0 && o.liveRebuilt.includes('daily')) {
+  if (c.alerts && to.length) {
+    const fresh = rt.db.prepare(`SELECT e.*, r.display_id report, r.normalized_json nj, r.shift_type, r.shift_start_date, i.responder_name guard FROM exceptions e
+      LEFT JOIN shift_reports r ON r.id = e.first_report_id LEFT JOIN intake_records i ON i.id = r.intake_id
+      WHERE e.kind = 'security' AND e.first_seen_utc >= ? AND NOT EXISTS (SELECT 1 FROM notification_outbox n WHERE n.notification_key = 'email:alert:' || e.id) ORDER BY e.first_seen_utc LIMIT 20`).all(c.enabledAtUtc ?? o.now) as any[];
+    for (const e of fresh) n += +enqueue(rt, `email:alert:${e.id}`, alertMail(rt, e, to), o.now);
+  }
+  if (c.morning && o.handover && sup.length) {
+    const h = o.handover, cn = h.counts;
+    const tag = cn.urgent ? `${cn.urgent} URGENT` : cn.deficiencies ? `${cn.deficiencies} deficienc${cn.deficiencies === 1 ? 'y' : 'ies'}` : 'no deficiencies';
+    n += +enqueue(rt, `email:handover:${h.date}`, { to: sup, subject: `${site} morning handover — ${DateTime.fromISO(h.date).toFormat('ccc d LLL')} (${tag}${cn.missing ? `, ${cn.missing} missing form(s)` : ''})`, html: h.html, text: textOf(h.html), pdfName: `Morning handover ${h.date}.pdf` }, o.now);
+  }
+  if (c.everyForm && to.length && o.newForms > 0 && o.liveRebuilt.includes('daily')) {
     const live = getLive(rt.db, 'daily');
     const latest = rt.db.prepare('SELECT id, display_id FROM shift_reports ORDER BY received_at_utc DESC, id DESC LIMIT 1').get() as { id: string; display_id: string } | undefined;
     if (live && latest) {
@@ -52,11 +71,26 @@ export function queueBriefingEmails(rt: Runtime, o: { now: string; newForms: num
     }
   }
   for (const p of o.published) {
-    if (p.cadence === 'daily' && c.when !== 'daily') continue;
-    const label = p.cadence === 'weekly' ? 'Final weekly security briefing' : 'Daily security briefing';
-    n += +enqueue(rt, `email:pub:${p.summaryId}`, { to, subject: `${site} — ${label} ${p.summaryId}`, html: p.html, text: textOf(p.html), pdfName: `${p.summaryId}.pdf` }, o.now);
+    if (p.cadence !== 'weekly' || !c.weekly || !to.length) continue;
+    n += +enqueue(rt, `email:pub:${p.summaryId}`, { to, subject: `${site} — weekly executive summary ${p.summaryId}`, html: p.html, text: textOf(p.html), pdfName: `${p.summaryId}.pdf` }, o.now);
   }
   return n;
+}
+
+function alertMail(rt: Runtime, e: any, to: string[]): Payload {
+  const z = rt.site.timeZone;
+  const n = e.nj ? JSON.parse(e.nj) : null;
+  const words = e.check_key && n ? detailsByCheck(n.discrepancy?.details)[e.check_key] : null;
+  const rows: [string, string | null][] = [
+    ['Problem', e.title], ['Guard\'s words', words ? `“${words}”` : null], ['Reported', fmtLocal(e.first_seen_utc, z, 'ccc LLL d, HH:mm')],
+    ['Shift', e.shift_start_date ? `${SHIFT_TYPES.find((s) => s.code === e.shift_type)?.label ?? ''} starting ${e.shift_start_date}` : null], ['Guard', e.guard ?? null],
+    ['Done so far', n?.discrepancy?.immediateAction ?? null], ['Supervisor told', n?.discrepancy?.managementNotified ?? null], ['Form', e.report ?? null], ['Follow-up item', e.display_id],
+  ];
+  const html = `<!DOCTYPE html><html><body style="font:14px/1.45 Segoe UI,Helvetica,Arial,sans-serif;color:#111">
+<p style="font-weight:800;color:${e.urgent ? '#a40000' : '#002664'}">${e.urgent ? 'URGENT — ' : ''}Deficiency reported at ${esc(rt.site.displayName)}</p>
+<table style="border-collapse:collapse">${rows.filter((r) => r[1]).map(([k, v]) => `<tr><td style="padding:3px 10px 3px 0;color:#555;vertical-align:top">${esc(k)}</td><td style="padding:3px 0">${esc(v)}</td></tr>`).join('')}</table>
+<p style="color:#555">It is on the follow-up list in DSV Security Operations (Issues). Close it there with what was done, so the follow-up log shows the loop was closed.</p></body></html>`;
+  return { to, subject: `${e.urgent ? 'URGENT: ' : ''}${e.title} — ${rt.site.displayName}`, html, text: textOf(html), pdfName: null };
 }
 
 export type MailFetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
@@ -96,7 +130,7 @@ export async function sendQueuedEmails(rt: Runtime, o: { now?: () => string; fet
 export function emailStatus(rt: Runtime) {
   return {
     config: emailConfig(rt),
-    whenOptions: EMAIL_WHEN_LABEL,
+    kinds: EMAIL_KINDS,
     recent: rt.db.prepare("SELECT notification_key, state, attempts, last_error, created_at_utc, updated_at_utc, json_extract(payload_json, '$.subject') subject FROM notification_outbox WHERE channel = 'email' ORDER BY created_at_utc DESC LIMIT 10").all(),
   };
 }

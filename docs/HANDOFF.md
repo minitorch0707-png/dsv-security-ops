@@ -38,7 +38,9 @@ Downloads: GitHub → **Releases** (latest `v…-pilot`). Check the file against
 ## Audit folder and email
 
 - **Audit folder:** every form is saved automatically to `Documents/DSV Shift Forms/<year>/<month>/` as a dated PDF plus a JSON file with every answer. Setup → "Audit folder" shows it and can move it (for example to a shared drive).
-- **Email:** Setup → "Email the briefing". Off until turned on, and the form service needs email set up first (a domain + Resend; see `relay/README.md`).
+- **Follow-up log:** the same folder holds `Follow-up log` (PDF, HTML, CSV): every problem from the form that reported it to the note that closed it. Close items in Issues with what was done (e.g. "Service came in, power to camera 2 restored") so the log shows the loop was closed.
+- **Morning handover:** built every day at 06:00 (Setup → Email to change the time). Briefing → "Morning handover" shows it; a copy is saved in `Documents/DSV Weekly Briefings/Morning handovers`.
+- **Email:** Setup → "Email": deficiency alerts and the weekly executive summary to you, the morning handover to the day supervisor. Off until turned on, and the form service needs email set up first (a domain + Resend; see `relay/README.md`).
 
 ## Every day
 Nothing. Open the app to look: **Briefing** (Today / Week to date / Final weekly — Needs attention, Coverage, What changed, with a freshness chip and the reason for any empty / failed / pending state), **Issues needing attention**, and **Ask** (questions in your own words, with follow-ups and linked sources). Original submissions are in **Shift records**; connection, QR, shift times, background job and Local AI are in **Setup**.

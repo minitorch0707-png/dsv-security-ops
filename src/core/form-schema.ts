@@ -11,13 +11,13 @@
  * must ship with a mapping manifest update.
  */
 
-export const FORM_SCHEMA_VERSION = '1.2.0';
+export const FORM_SCHEMA_VERSION = '1.3.0';
 export const FORM_SCHEMA_ID = 'dsv-daily-shift-checklist';
 export const ATTESTATION_VERSION = 'ATT-1';
 
 export const FORM_TITLE = 'DSV End-of-Shift Security Checklist';
 export const FORM_DESCRIPTION =
-  'Complete this checklist before your shift ends. Choose the status of each check; if something is wrong, say what and where. ' +
+  'Complete this before your shift ends. Mark each check Good, Deficiency, or Not done this shift. A deficiency asks for the details right there, and goes straight to follow-up. ' +
   'URGENT ISSUES: contact your supervisor directly by phone or radio RIGHT NOW — this form is NOT an alarm.';
 
 export type Choice = { code: string; label: string };
@@ -43,13 +43,13 @@ export const SHIFT_TYPE_CODES = SHIFT_TYPES.map((s) => s.code) as ShiftType[];
 export const CHECK_STATUSES: Choice[] = [
   { code: 'good', label: 'Good' },
   { code: 'issue_found', label: 'Deficiency' },
-  { code: 'not_applicable', label: 'Not applicable' },
+  { code: 'not_applicable', label: 'Not done this shift' },
   { code: 'not_checked', label: 'Not checked' },
 ];
 export type CheckStatus = 'good' | 'issue_found' | 'not_applicable' | 'not_checked';
 export const CHECK_STATUS_HELP =
-  'Good = checked and fine. Deficiency = something is wrong (say what and where). Not checked = could not be done (say why). ' +
-  'Not applicable = this check did not apply on this shift.';
+  'Good = checked and fine. Deficiency = something is wrong (you will be asked what, where and how serious). ' +
+  'Not done this shift = you did not get to it (for example you were at the desk); that is fine, add a reason if you like.';
 
 export type CheckDef = {
   key: string;
@@ -63,17 +63,17 @@ export type CheckDef = {
 };
 
 export const CHECKS: CheckDef[] = [
-  { key: 'perimeter_fence', label: 'Perimeter fence inspected', help: 'Check for damage or signs of a breach.', allowsNotApplicable: false, category: 'perimeter' },
+  { key: 'perimeter_fence', label: 'Perimeter fence inspected', help: 'Check for damage or signs of a breach.', allowsNotApplicable: true, category: 'perimeter' },
   { key: 'loaded_trailer_security', label: 'Loaded trailers parked in the yard', help: 'Confirm they are secured with a seal or lock.', allowsNotApplicable: true, category: 'trailers' },
-  { key: 'exterior_dock_doors', label: 'Exterior dock doors', help: 'Look for forced entry or damage.', allowsNotApplicable: false, category: 'doors' },
-  { key: 'personnel_access_doors', label: 'Warehouse personnel access doors', help: 'Confirm doors are secure, locks and handles work, and doors close without assistance.', allowsNotApplicable: false, category: 'doors' },
-  { key: 'cctv', label: 'CCTV feeds and cameras', help: 'Check visibility on guardhouse monitors and working condition.', allowsNotApplicable: false, category: 'cctv' },
+  { key: 'exterior_dock_doors', label: 'Exterior dock doors', help: 'Look for forced entry or damage.', allowsNotApplicable: true, category: 'doors' },
+  { key: 'personnel_access_doors', label: 'Warehouse personnel access doors', help: 'Confirm doors are secure, locks and handles work, and doors close without assistance.', allowsNotApplicable: true, category: 'doors' },
+  { key: 'cctv', label: 'CCTV feeds and cameras', help: 'Check visibility on guardhouse monitors and working condition.', allowsNotApplicable: true, category: 'cctv' },
   { key: 'truck_security', label: 'Truck cab and cargo doors', help: 'Confirm trucks are locked and secure, except when being loaded or unloaded. Use Not applicable only when no trucks are present or all are being loaded/unloaded.', allowsNotApplicable: true, category: 'trucks' },
   { key: 'unloaded_unattended_trailers', label: 'Unloaded or unattended trailers', help: 'Apply the site-approved procedure to trailers at the docks or parked elsewhere. Record freight or suspicious-package observations under that procedure. Unlocked trailers are expected to be empty.', allowsNotApplicable: true, category: 'trailers' },
-  { key: 'facility_observations', label: 'Facility check', help: 'Record suspected unauthorized persons and suspiciously parked vehicles.', allowsNotApplicable: false, category: 'persons_vehicles' },
-  { key: 'yard_and_barriers', label: 'Outside warehouse and yard', help: 'Record suspected unauthorized persons and suspiciously parked vehicles. Also check the building and physical barriers for new damage.', allowsNotApplicable: false, category: 'perimeter' },
-  { key: 'exterior_lighting', label: 'Yard, exterior dock and parking-lot lights', help: 'Check that lights work. Report nonfunctioning lights to management promptly.', allowsNotApplicable: false, category: 'lighting' },
-  { key: 'site_gates', label: 'Designated site gates', help: 'Check for visible damage or tampering. (Gate labels are configurable and must be confirmed before go-live.)', allowsNotApplicable: false, category: 'gates' },
+  { key: 'facility_observations', label: 'Facility check', help: 'Record suspected unauthorized persons and suspiciously parked vehicles.', allowsNotApplicable: true, category: 'persons_vehicles' },
+  { key: 'yard_and_barriers', label: 'Outside warehouse and yard', help: 'Record suspected unauthorized persons and suspiciously parked vehicles. Also check the building and physical barriers for new damage.', allowsNotApplicable: true, category: 'perimeter' },
+  { key: 'exterior_lighting', label: 'Yard, exterior dock and parking-lot lights', help: 'Check that lights work. Report nonfunctioning lights to management promptly.', allowsNotApplicable: true, category: 'lighting' },
+  { key: 'site_gates', label: 'Designated site gates', help: 'Check for visible damage or tampering. (Gate labels are configurable and must be confirmed before go-live.)', allowsNotApplicable: true, category: 'gates' },
 ];
 export const CHECK_KEYS = CHECKS.map((c) => c.key);
 export const checkByKey = (k: string) => CHECKS.find((c) => c.key === k);
@@ -150,13 +150,19 @@ export type Section = { id: SectionId; title: string; description?: string; next
 
 export const SECTIONS: Section[] = [
   { id: 'A', title: 'Section A — Shift details', next: 'Branches on submission_type: start_checklist → B, shift_update → D, correction → E' },
-  { id: 'B', title: 'Shift checks', description: CHECK_STATUS_HELP, next: 'F if anything is a Deficiency or Not checked, otherwise Z' },
-  { id: 'F', title: 'Follow-up on what you found', description: 'Each deficiency goes straight to the follow-up list for the branch. Three quick questions.', next: 'Z' },
+  { id: 'B', title: 'Shift checks', description: CHECK_STATUS_HELP, next: 'F if anything is a Deficiency, otherwise Z' },
+  { id: 'F', title: 'Follow-up on what you found', description: 'Each deficiency is already on the follow-up list with your details. Two quick questions.', next: 'Z' },
   { id: 'C_flag', title: 'Section C — Anything to record? (form 1.1, older submissions)', next: 'Branches on has_issue: yes → C, no → Z' },
   { id: 'C', title: 'Section C — Discrepancies and corrective actions', description: 'Use one labeled line per affected check. Example (fictional): "exterior_lighting: Pole L-9 near the north lot is dark; reported to supervisor by radio."', next: 'Z' },
   { id: 'D', title: 'Add a note to a shift', description: 'Patrol notes, building status, another issue, progress on an issue, or a handoff note. A note does not replace the end-of-shift checklist.', next: 'Z' },
   { id: 'E', title: 'Section E — Correct a previous submission', description: 'Your earlier submission is kept. A manager reviews and applies the correction.', next: 'Z' },
-  { id: 'Z', title: 'Attestation', next: 'Submit' },
+  { id: 'Z', title: 'Report done — any other comments?', next: 'Submit' },
+];
+
+export const SEVERITY_CHOICES: Choice[] = [
+  { code: 'routine', label: 'Routine — needs follow-up' },
+  { code: 'urgent', label: 'Urgent' },
+  { code: 'outage', label: 'Out of service now' },
 ];
 
 const checkQuestions: Question[] = CHECKS.flatMap((c): Question[] => [
@@ -167,19 +173,35 @@ const checkQuestions: Question[] = CHECKS.flatMap((c): Question[] => [
     title: c.label,
     help: c.help,
     required: true,
-    choices: c.allowsNotApplicable ? CHECK_STATUSES : CHECK_STATUSES.filter((s) => s.code !== 'not_applicable'),
-    formsNote: c.allowsNotApplicable
-      ? 'Required single choice; four options in this order; no default.'
-      : 'Required single choice; Not applicable omitted under pilot policy (confirm with DSV); no default.',
+    choices: CHECK_STATUSES.filter((s) => s.code !== 'not_checked'),
+    formsNote: 'Required single choice: Good, Deficiency, Not done this shift; no default.',
   },
   {
     key: `note.${c.key}`,
     section: 'B',
     type: 'long_text',
-    title: 'What is wrong, and where? (or why it could not be checked)',
-    help: 'e.g. "Pole L-9 in the north lot is out." This goes straight to the follow-up list.',
+    title: 'What is wrong, and where?',
+    help: 'e.g. "Camera 2 at the north gate shows no picture." This goes straight to the follow-up list.',
     required: true,
     showIf: { key: `check.${c.key}`, in: ['issue_found', 'not_checked'] },
+  },
+  {
+    key: `sev.${c.key}`,
+    section: 'B',
+    type: 'choice',
+    title: 'How serious is it?',
+    required: true,
+    choices: SEVERITY_CHOICES,
+    showIf: { key: `check.${c.key}`, in: ['issue_found'] },
+  },
+  {
+    key: `why.${c.key}`,
+    section: 'B',
+    type: 'long_text',
+    title: 'Why not? (optional)',
+    help: 'e.g. "At the desk handling access all shift."',
+    required: false,
+    showIf: { key: `check.${c.key}`, in: ['not_applicable'] },
   },
 ]);
 
@@ -191,13 +213,7 @@ export const QUESTIONS: Question[] = [
   { key: 'shift_type', section: 'A', type: 'choice', title: 'Which shift are you reporting?', help: 'Weekend day is one 12-hour shift — choose it once.', required: true, choices: SHIFT_TYPES, formsNote: 'Required single choice, five options, in this order.' },
   // ---- Section B
   ...checkQuestions,
-  { key: 'other_notes', section: 'B', type: 'long_text', title: 'Anything else to note? (optional)', help: 'Leave blank if there is nothing to add.', required: false },
-  // ---- Section F: follow-up, only when something was a Deficiency or Not checked
-  { key: 'followup_urgency', section: 'F', type: 'choice', title: 'Is any of it urgent or out of service right now?', required: true, choices: [
-    { code: 'routine', label: 'No — routine follow-up' },
-    { code: 'urgent', label: 'Yes — urgent' },
-    { code: 'outage', label: 'Yes — something is out of service now (lights, cameras, gate, door…)' },
-  ] },
+  // ---- Section F: follow-up, only when something was a Deficiency
   { key: 'followup_action', section: 'F', type: 'long_text', title: 'What have you done so far? (optional)', help: 'e.g. "Radioed the supervisor" or "Locked the side door".', required: false },
   { key: 'followup_told', section: 'F', type: 'choice', title: 'Was your supervisor or management told?', required: true, choices: [{ code: 'yes', label: 'Yes' }, { code: 'no', label: 'No' }] },
   // ---- Section D update
@@ -214,12 +230,15 @@ export const QUESTIONS: Question[] = [
   { key: 'correction_details', section: 'E', type: 'long_text', title: 'What should the record say?', required: true, help: 'e.g. "cctv should be Issue found, not Good" or "Shift was weekday afternoon".' },
   { key: 'corrected_shift_start_date', section: 'E', type: 'date', title: 'Corrected shift start date (only if the date was wrong)', required: false },
   { key: 'corrected_shift_type', section: 'E', type: 'choice', title: 'Corrected shift (only if the shift was wrong)', required: false, choices: SHIFT_TYPES },
-  // ---- Attestation
+  // ---- Finish
+  { key: 'other_notes', section: 'Z', type: 'long_text', title: 'Any other comments? (optional)', help: 'Anything the next shift or the supervisor should know. Leave blank if nothing.', required: false },
   { key: 'attestation', section: 'Z', type: 'attest', title: ATTESTATION_TEXT, required: true, choices: [{ code: 'confirmed', label: 'I confirm' }], formsNote: 'Required single choice with one option "I confirm".' },
 ];
 
 /** Questions of form 1.1 (start-of-shift, separate issue section). Not shown any more; kept so older submissions still read correctly. */
 export const LEGACY_QUESTIONS: Question[] = [
+  // form 1.2: one urgency for all deficiencies (1.3 asks per deficiency)
+  { key: 'followup_urgency', section: 'F', type: 'choice', title: 'Is any of it urgent or out of service right now?', required: false, choices: SEVERITY_CHOICES },
   { key: 'na_reasons', section: 'B', type: 'long_text', title: 'Reason for any "Not applicable" answer (if required by policy)', help: 'One line per check, e.g. "truck_security: no trucks on site".', required: false, formsNote: 'Optional long text.' },
   { key: 'check_notes', section: 'B', type: 'long_text', title: 'Optional notes (not an exception)', help: 'Leave blank if there is nothing to add. You do not need to write "all okay".', required: false, formsNote: 'Optional long text.' },
   // ---- Section C flag
@@ -241,7 +260,7 @@ export const questionByKey = (k: string) => ALL_QUESTIONS.find((q) => q.key === 
 
 /** Which checks the guard flagged (Deficiency or Not checked). */
 export const flaggedChecks = (a: Record<string, unknown>) => CHECKS.filter((c) => ['issue_found', 'not_checked'].includes(String(a[`check.${c.key}`] ?? '')));
-const isShiftEndForm = (a: Record<string, unknown>) => Object.keys(a).some((k) => k.startsWith('note.') || k.startsWith('followup_') || k === 'other_notes') || (a['submission_type'] === 'start_checklist' && !('has_issue' in a));
+const isShiftEndForm = (a: Record<string, unknown>) => Object.keys(a).some((k) => /^(note|sev|why)\./.test(k) || k.startsWith('followup_') || k === 'other_notes') || (a['submission_type'] === 'start_checklist' && !('has_issue' in a));
 
 /** Steps of the current (end-of-shift) form: the follow-up step appears only when something was flagged. */
 export function formSectionPath(submissionType: string | undefined, a: Record<string, unknown>): SectionId[] {
@@ -263,12 +282,20 @@ export function expandShiftEndAnswers(a: Record<string, unknown>): Record<string
   const flagged = flaggedChecks(a);
   const note = (k: string) => String(a[`note.${k}`] ?? '').trim();
   if (a['other_notes'] !== undefined) out['check_notes'] = a['other_notes'];
+  const notDone = CHECKS.filter((c) => a[`check.${c.key}`] === 'not_applicable' && String(a[`why.${c.key}`] ?? '').trim());
+  if (notDone.length) out['na_reasons'] = notDone.map((c) => `${c.key}: ${String(a[`why.${c.key}`]).trim()}`).join('\n');
   if (!flagged.length) { out['has_issue'] = 'no'; return out; }
-  const urgency = String(a['followup_urgency'] ?? '') || 'routine';
-  const firstIssue = flagged.find((c) => a[`check.${c.key}`] === 'issue_found');
+  // Severity per deficiency (1.3), or one answer for all of them (1.2).
+  const rank: Record<string, number> = { routine: 0, urgent: 1, outage: 2 };
+  const sevOf = (k: string) => String(a[`sev.${k}`] ?? a['followup_urgency'] ?? 'routine');
+  const issues = flagged.filter((c) => a[`check.${c.key}`] === 'issue_found');
+  const urgency = issues.map((c) => sevOf(c.key)).reduce((m, x) => ((rank[x] ?? 0) > (rank[m] ?? 0) ? x : m), 'routine');
+  const firstIssue = issues.find((c) => sevOf(c.key) === 'outage') ?? issues[0];
+  out['urgent_checks'] = JSON.stringify(issues.filter((c) => sevOf(c.key) !== 'routine').map((c) => c.key));
   out['has_issue'] = 'yes';
   out['affected_checks'] = JSON.stringify(flagged.map((c) => c.key));
-  out['issue_details'] = flagged.map((c) => `${c.key}: ${note(c.key) || (a[`check.${c.key}`] === 'not_checked' ? 'not checked (no reason given)' : 'deficiency (no details given)')}`).join('\n');
+  const sevNote = (k: string) => (a[`check.${k}`] === 'issue_found' && sevOf(k) !== 'routine' ? ` (${sevOf(k) === 'outage' ? 'out of service now' : 'urgent'})` : '');
+  out['issue_details'] = flagged.map((c) => `${c.key}: ${note(c.key) || (a[`check.${c.key}`] === 'not_checked' ? 'not checked (no reason given)' : 'deficiency (no details given)')}${sevNote(c.key)}`).join('\n');
   const skipped = flagged.filter((c) => a[`check.${c.key}`] === 'not_checked');
   if (skipped.length) out['skipped_explanation'] = skipped.map((c) => `${c.key}: ${note(c.key) || 'no reason given'}`).join('\n');
   out['urgency'] = urgency;

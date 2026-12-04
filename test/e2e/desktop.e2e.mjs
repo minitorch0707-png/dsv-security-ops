@@ -59,10 +59,10 @@ try {
   for (const g of await phone.locator('.q.status:has(input[type=radio])').all()) await g.getByLabel('Good', { exact: true }).check();
   await phone.locator('#q-check_site_gates').getByLabel('Deficiency', { exact: true }).check();
   await phone.fill('textarea[name="note.site_gates"]', 'Gate 2 arm does not close (test).');
+  await phone.locator('#q-sev_site_gates').getByLabel('Out of service now', { exact: true }).check();
   await shot(phone, '04-phone-section-b');
   await phone.getByRole('button', { name: 'Next' }).click();
   await phone.waitForSelector('text=Follow-up on what you found');
-  await phone.locator('#q-followup_urgency').getByLabel(/out of service now/).check();
   await phone.locator('#q-followup_told').getByLabel('No', { exact: true }).check();
   await phone.getByRole('button', { name: 'Next' }).click();
   await phone.getByLabel('I confirm', { exact: true }).check();

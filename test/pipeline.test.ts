@@ -230,3 +230,29 @@ describe('end-of-shift form (1.2): deficiencies go straight to follow-up', () =>
     expect(q(db, "SELECT COUNT(*) c FROM exceptions WHERE kind = 'security'")[0].c).toBe(0);
   });
 });
+
+describe('end-of-shift form (1.3): details asked per deficiency; "not done this shift" is normal', () => {
+  const answers = (s: ReturnType<typeof slot>, extra: Record<string, string>) => {
+    const a: Record<string, string> = { guard_name: 'Guard (TEST)', submission_type: 'start_checklist', shift_start_date: s.startLocalDate, shift_type: s.shiftType, attestation: 'confirmed' };
+    for (const k of ['perimeter_fence', 'loaded_trailer_security', 'exterior_dock_doors', 'personnel_access_doors', 'cctv', 'truck_security', 'unloaded_unattended_trailers', 'facility_observations', 'yard_and_barriers', 'exterior_lighting', 'site_gates']) a[`check.${k}`] = 'good';
+    return { ...a, ...extra };
+  };
+  it('severity is per deficiency; a skipped check is recorded with its reason but is not a problem', () => {
+    const db = fresh();
+    const s = slot('2026-12-01', 'weekday_afternoon');
+    const r = ingest(db, cfg, envelope({ responseId: 'se-13', upn: 'g@example.test', name: 'Guard (TEST)', submittedUtc: '2026-12-01T22:30:00.000Z', answers: answers(s, {
+      'check.site_gates': 'issue_found', 'note.site_gates': 'Gate 2 arm stuck open (TEST)', 'sev.site_gates': 'outage',
+      'check.exterior_dock_doors': 'issue_found', 'note.exterior_dock_doors': 'Door 14 seal torn (TEST)', 'sev.exterior_dock_doors': 'routine',
+      'check.yard_and_barriers': 'not_applicable', 'why.yard_and_barriers': 'At the desk handling access all shift (TEST)',
+      followup_action: 'Called the gate contractor', followup_told: 'yes', other_notes: 'Busy shift',
+    }) }));
+    expect(r.status).toBe('accepted');
+    const ex = q(db, "SELECT check_key, urgent FROM exceptions WHERE kind = 'security' ORDER BY check_key");
+    expect(ex).toEqual([{ check_key: 'exterior_dock_doors', urgent: 0 }, { check_key: 'site_gates', urgent: 1 }]);
+    expect(q(db, "SELECT COUNT(*) c FROM exceptions WHERE check_key = 'yard_and_barriers'")[0].c).toBe(0);
+    const n = JSON.parse(q(db, 'SELECT normalized_json FROM shift_reports WHERE id = ?', r.reportId)[0].normalized_json);
+    expect(n.naReasons).toContain('At the desk handling access all shift');
+    expect(n.issues.filter((i: any) => i.code === 'na_not_allowed')).toEqual([]);
+    expect(n.discrepancy.details).toContain('site_gates: Gate 2 arm stuck open (TEST) (out of service now)');
+  });
+});

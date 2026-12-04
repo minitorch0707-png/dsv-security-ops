@@ -29,6 +29,8 @@ export type AppConfig = {
   linkBase: string;
   /** Briefing emails through the form service. Off by default; see worker/email.ts. */
   email?: EmailConfig;
+  /** Morning handover time (site time, HH:MM). */
+  handover?: { time: string };
 };
 
 export function defaultAppConfig(env: Env): AppConfig {
@@ -43,6 +45,7 @@ export function defaultAppConfig(env: Env): AppConfig {
     intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse' },
     output: { folder: '' },
     email: { ...DEFAULT_EMAIL },
+    handover: { time: '06:00' },
     linkBase: 'dsvops://',
   };
 }

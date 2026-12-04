@@ -12,7 +12,9 @@ import { latestPublication, publishPeriod, scheduledRunUtc, type PublishResult }
 import { getHeartbeat, getSync, setHeartbeat, setSync, type Heartbeat } from '../store/state';
 import { APP_VERSION, type Runtime } from './runtime';
 import { saveFormFiles, type FormFilesResult } from './formFiles';
-import { emailConfig, queueBriefingEmails, sendQueuedEmails } from './email';
+import { queueBriefingEmails, sendQueuedEmails } from './email';
+import { writeFollowupLog } from './followupLog';
+import { maybeBuildHandover } from '../store/handover';
 
 export type SyncOutcome = { ok: boolean; source: string; ingested: number; duplicates: number; errors: string[] };
 
@@ -49,6 +51,18 @@ export async function runSync(rt: Runtime, now = () => new Date().toISOString())
 }
 
 /** Saves a final weekly briefing as HTML (always) and PDF (when a renderer is available) in <data>/briefings. */
+/** Morning handovers are also kept as files next to the weekly briefings (<output>/Morning handovers). */
+export async function saveHandoverFiles(rt: Runtime, date: string, html: string): Promise<string | null> {
+  const base = rt.app.output?.folder || rt.defaultOutputDir;
+  if (!base) return null;
+  const dir = path.join(base, 'Morning handovers');
+  fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `${date} Morning handover`);
+  fs.writeFileSync(f + '.html', html);
+  if (rt.pdf) { try { fs.writeFileSync(f + '.pdf', await rt.pdf(html)); return f + '.pdf'; } catch { /* html kept */ } }
+  return f + '.html';
+}
+
 export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: number, html: string): Promise<{ html: string; pdf: string | null; pdfError: string | null }> {
   const dir = path.join(rt.dir, 'briefings'); fs.mkdirSync(dir, { recursive: true });
   const base = path.join(dir, `${summaryId}-r${revision}`);
@@ -74,7 +88,7 @@ export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: n
 
 export type CycleReport = {
   startedUtc: string; finishedUtc: string; sync: SyncOutcome; coverage: { created: number; resolved: number }; reminders: number;
-  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult; email?: { queued: number; sent: number; failed: number; skipped: string | null };
+  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult; handover?: string | null; email?: { queued: number; sent: number; failed: number; skipped: string | null };
 };
 
 /**
@@ -135,16 +149,25 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     publications.push({ periodStart: p, result: r.status, revision: 'revision' in r ? r.revision : undefined });
     if (r.status === 'published') { await saveFinalFiles(rt, r.summaryId, r.revision, r.html); publishedForEmail.push({ cadence: 'weekly', summaryId: r.summaryId, html: r.html }); }
   }
-  if (rt.site.schedule.dailyAutoPublish || (emailConfig(rt).enabled && emailConfig(rt).when === 'daily')) {
+  if (rt.site.schedule.dailyAutoPublish) {
     const y = addDays(today, -1);
     const r = await publishPeriod(rt.db, rt.site, { cadence: 'daily', periodStart: y, environment: rt.env, trigger: 'scheduled', actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now });
     publications.push({ periodStart: y, result: r.status, revision: 'revision' in r ? r.revision : undefined });
     if (r.status === 'published') publishedForEmail.push({ cadence: 'daily', summaryId: r.summaryId, html: r.html });
   }
-  // Briefing emails (off by default: nothing is queued or sent until turned on in Setup).
+  // Morning handover for the day supervisor (once a day at the handover time; caught up if the computer was off).
+  let handover: ReturnType<typeof maybeBuildHandover> = null;
+  try {
+    handover = maybeBuildHandover(rt.db, rt.site, { nowUtc: now(), time: rt.app.handover?.time ?? '06:00', env: rt.env });
+    if (handover) await saveHandoverFiles(rt, handover.date, handover.html);
+  } catch (e) { audit(rt.db, now(), 'worker', 'handover_failed', 'handover', 'today', { error: (e as Error).message }); }
+  // Audit folder: the follow-up log (every problem from report to close).
+  try { await writeFollowupLog(rt, now()); } catch (e) { audit(rt.db, now(), 'worker', 'followup_log_failed', 'folder', 'forms', { error: (e as Error).message }); }
+
+  // Emails (off by default: nothing is queued or sent until turned on in Setup).
   let email: CycleReport['email'];
   try {
-    const queued = queueBriefingEmails(rt, { now: now(), newForms: sync.ingested, liveRebuilt, published: publishedForEmail });
+    const queued = queueBriefingEmails(rt, { now: now(), newForms: sync.ingested, liveRebuilt, published: publishedForEmail, handover });
     email = { queued, ...(await sendQueuedEmails(rt, { now })) };
   } catch (e) { audit(rt.db, now(), 'worker', 'email_failed', 'email', 'briefing', { error: (e as Error).message }); }
   const finished = now();
@@ -155,7 +178,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     recovery,
   };
   setHeartbeat(rt.db, hb);
-  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles, email };
+  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles, email, handover: handover?.date ?? null };
 }
 
 export type Health = {

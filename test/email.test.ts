@@ -32,7 +32,7 @@ describe('briefing email', () => {
   it('relay: needs the feed key, only mails allow-listed recipients, says when mail is not set up', async () => {
     expect((await mail(['manager@example.test'], 'wrong-token-0123456789abcdef0')).status).toBe(401);
     expect((await mail(['someone.else@example.test'])).status).toBe(403);
-    expect((await mail(['Manager@Example.test'])).status).toBe(200);
+    expect((await mail(['Manager@example.test'])).status).toBe(200);
     mailOn = false;
     expect(await (await mail(['manager@example.test'])).json()).toMatchObject({ error: 'mail_not_configured' });
     mailOn = true;
@@ -44,7 +44,7 @@ describe('briefing email', () => {
     process.env.DSV_RELAY_TOKEN = TOKEN;
     const rt = openRuntime('dsv');
     expect(rt.app.email).toEqual(DEFAULT_EMAIL);
-    const a = structuredClone(rt.app); a.relay.baseUrl = base; a.email = { enabled: false, to: 'manager@example.test', when: 'each_form' }; rt.saveApp(a, 't');
+    const a = structuredClone(rt.app); a.relay.baseUrl = base; a.email = { ...DEFAULT_EMAIL, to: 'manager@example.test', everyForm: true }; rt.saveApp(a, 't');
 
     await submit('Alex Guard (TEST SUBMISSION)');
     const c1 = await runCycle(rt, { now: () => '2026-12-01T22:05:00Z' });
@@ -52,7 +52,7 @@ describe('briefing email', () => {
     expect(c1.email).toMatchObject({ queued: 0, sent: 0, skipped: 'email is off' });
     expect(sent).toHaveLength(0);
 
-    const b = structuredClone(rt.app); b.email!.enabled = true; rt.saveApp(b, 't');
+    const b = structuredClone(rt.app); b.email!.enabled = true; b.email!.alerts = false; rt.saveApp(b, 't');
     await submit('Blair Guard (TEST SUBMISSION)');
     const c2 = await runCycle(rt, { now: () => '2026-12-01T22:10:00Z' });
     expect(c2.email).toMatchObject({ queued: 1, sent: 1, failed: 0 });

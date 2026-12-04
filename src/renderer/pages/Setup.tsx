@@ -116,19 +116,25 @@ function Background({ onToast }: { onToast: (m: string) => void }) {
 
 function EmailCard({ onToast }: { onToast: (m: string) => void }) {
   const { data, reload } = useLoad(() => api('emailStatus'), []);
-  const [to, setTo] = useState<string | null>(null);
-  const save = async (p: any, msg: string) => { try { await api('saveEmail', p); onToast(msg); reload(); } catch (e) { onToast((e as Error).message); } };
-  if (!data) return <Card title="Email the briefing">Loading…</Card>;
+  const [edit, setEdit] = useState<Record<string, string>>({});
+  const save = async (p: any, msg: string) => { try { await api('saveEmail', p); onToast(msg); setEdit({}); reload(); } catch (e) { onToast((e as Error).message); } };
+  if (!data) return <Card title="Email">Loading…</Card>;
   const c = data.config;
+  const field = (k: 'to' | 'supervisorTo', label: string, hint: string) => (
+    <label className="small" style={{ display: 'block', marginTop: 6 }}>{label}<br />
+      <input style={{ width: '100%' }} placeholder={hint} value={edit[k] ?? c[k]} onChange={(e) => setEdit({ ...edit, [k]: e.target.value })} onBlur={() => edit[k] !== undefined && edit[k] !== c[k] && save({ [k]: edit[k] }, 'Saved')} />
+    </label>);
   return (
-    <Card title={<>Email the briefing <Chip tone={c.enabled ? 'ok' : 'muted'}>{c.enabled ? 'on' : 'off'}</Chip></>}>
-      <p className="small">Sends the briefing by email automatically. It is sent by the form service, not from anyone's personal mailbox, and the briefing stays available here in the app as well. The form service must have email set up (see the guide); until then nothing can be sent.</p>
-      <label className="small">Send to<br /><input style={{ width: '100%' }} placeholder="name@dsv.com" value={to ?? c.to} onChange={(e) => setTo(e.target.value)} onBlur={() => to !== null && to !== c.to && save({ to }, 'Recipient saved')} /></label>
-      <div className="small" style={{ marginTop: 8 }}>When<br />
-        {Object.entries(data.whenOptions as Record<string, string>).map(([k, label]) => (
-          <label key={k} style={{ display: 'block' }}><input type="radio" name="emailWhen" checked={c.when === k} onChange={() => save({ when: k }, 'Saved')} /> {label}</label>
+    <Card title={<>Email <Chip tone={c.enabled ? 'ok' : 'muted'}>{c.enabled ? 'on' : 'off'}</Chip></>}>
+      <p className="small">Sent by the form service, not from anyone's personal mailbox. Everything is also here in the app. The form service needs email set up first (see the guide); until then nothing can be sent.</p>
+      {field('to', 'Your email (alerts and weekly summary)', 'name@dsv.com')}
+      {field('supervisorTo', 'Day supervisor (morning handover; leave blank to send it to you)', 'supervisor@dsv.com')}
+      <div className="small" style={{ marginTop: 8 }}>Send:
+        {Object.entries(data.kinds as Record<string, string>).map(([k, label]) => (
+          <label key={k} style={{ display: 'block' }}><input type="checkbox" checked={!!c[k]} onChange={(e) => save({ [k]: e.target.checked }, 'Saved')} /> {label}</label>
         ))}
       </div>
+      <label className="small" style={{ display: 'block', marginTop: 6 }}>Morning handover time <input style={{ width: 80 }} value={edit.handoverTime ?? data.handoverTime} onChange={(e) => setEdit({ ...edit, handoverTime: e.target.value })} onBlur={() => edit.handoverTime !== undefined && edit.handoverTime !== data.handoverTime && save({ handoverTime: edit.handoverTime }, 'Saved')} /></label>
       <p style={{ marginTop: 8 }}>{c.enabled
         ? <button className="btn-ghost" onClick={() => save({ enabled: false }, 'Email turned off')}>Turn email off</button>
         : <button onClick={() => save({ enabled: true }, 'Email turned on')}>Turn email on</button>}</p>
@@ -177,7 +183,7 @@ export function Setup() {
         </Card>
         <EmailCard onToast={setToast} />
         <Card title="Audit folder: every form submitted">
-          <p className="small">Every form a guard submits is saved here automatically as a dated PDF and a JSON file with all of its answers, sorted by year and month. For an audit, open or copy this folder. Nothing is ever deleted; a corrected form is saved next to the original.</p>
+          <p className="small">Every form a guard submits is saved here automatically as a dated PDF and a JSON file with all of its answers, sorted by year and month, plus a <b>Follow-up log</b> showing every problem from the form that reported it to the note that closed it. For an audit, open or copy this folder. Nothing is ever deleted; a corrected form is saved next to the original.</p>
           <p className="mono small">{s.formsFolder ?? '—'}</p>
           <p className="small muted">{s.formFilesCount ?? 0} of {s.formsTotal ?? 0} forms saved{(s.formsTotal ?? 0) > (s.formFilesCount ?? 0) ? ' (the rest are saved within a few minutes)' : ''}.</p>
           <button className="btn-ghost" onClick={() => api('chooseFormsFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openFormsFolder').catch((e) => setToast(e.message))}>Open folder</button>

@@ -29,7 +29,7 @@ textarea{min-height:84px}
 .err{color:var(--err);font-size:14px;margin-top:4px}.q.invalid{background:#fff0f0}
 .nav{display:flex;gap:8px;justify-content:space-between}button{font:inherit;font-weight:700;padding:12px 18px;min-height:48px;border-radius:6px;border:2px solid var(--blue);background:var(--blue);color:#fff;cursor:pointer}
 button.secondary{background:#fff;color:var(--blue)}button:focus-visible,input:focus-visible,textarea:focus-visible,label:focus-within{outline:3px solid #f0a500;outline-offset:2px}
-.suggest{background:#e8eef8;border-left:4px solid var(--blue);padding:8px;font-size:14px;margin:6px 0}
+.suggest{background:#e8eef8;border-left:4px solid var(--blue);padding:8px;font-size:14px;margin:6px 0}ul.suggest{padding-left:28px}
 .receipt{border:2px dashed #b58900;padding:12px;background:#fffbe6}.progress{font-size:13px;color:#333;margin-bottom:6px}
 .hp{position:absolute;left:-9999px;height:0;overflow:hidden}.urgent{background:#fff;border:3px solid #a40000;color:#a40000;font-weight:800;padding:10px;border-radius:6px;margin-bottom:12px}
 `;
@@ -55,7 +55,7 @@ function render(){
   var box=el('section',{'aria-labelledby':'h-'+secId},[el('h2',{id:'h-'+secId,text:sec.title})]);
   if(sec.description)box.appendChild(el('p',{class:'help',text:sec.description}));
   if(secId==='A'&&S.suggest){box.appendChild(el('div',{class:'suggest',text:'Suggested from the roster and the current time: '+label('shift_type',S.suggest.shift_type)+' that started '+S.suggest.shift_start_date+'. Change it if you are reporting a different shift.'}))}
-  if(secId==='F'){box.appendChild(el('p',{class:'suggest',text:'You flagged: '+flagged().map(function(q){return q.title}).join(', ')}))}
+  if(secId==='F'){var ul=el('ul',{class:'suggest'});flagged().forEach(function(q){var k=q.key.slice(6);var sv=state.answers['sev.'+k];ul.appendChild(el('li',{text:q.title+(sv?' — '+label('sev.'+k,sv):'')+(state.answers['note.'+k]?': '+state.answers['note.'+k]:'')}))});box.appendChild(el('p',{class:'help',text:'You reported:'}));box.appendChild(ul)}
   all(secId).forEach(function(q){var w=renderQ(q);if(!visible(q))w.style.display='none';box.appendChild(w)});
   app.appendChild(box);
   var nav=el('div',{class:'nav'});

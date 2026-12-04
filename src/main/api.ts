@@ -29,7 +29,8 @@ import os from 'node:os';
 import { getLive } from '../store/live';
 import { getJson, setJson } from '../store/state';
 import { formsFolder, saveFormFiles } from '../worker/formFiles';
-import { EMAIL_WHEN_LABEL, emailConfig, emailStatus, recipients, type EmailWhen } from '../worker/email';
+import { EMAIL_KINDS, emailConfig, emailStatus, recipients } from '../worker/email';
+import { getHandover } from '../store/handover';
 import { APP_VERSION } from '../worker/runtime';
 import { reconcileNotification } from '../adapters/notify/outbox';
 import fs from 'node:fs';
@@ -283,13 +284,21 @@ def('saveSettings', 'admin', (rt, p, user) => {
 def('saveEmail', 'admin', (rt, p, user) => {
   const a = structuredClone(rt.app);
   const e = { ...emailConfig(rt) };
-  if (p.to !== undefined) { const t = str(p.to, 500).trim(); if (t && recipients(t).length !== t.split(/[;,\s]+/).filter(Boolean).length) throw new Error('Check the email address(es).'); e.to = t; }
-  if (p.when !== undefined) { if (!(String(p.when) in EMAIL_WHEN_LABEL)) throw new Error('Unknown choice'); e.when = p.when as EmailWhen; }
-  if (p.enabled !== undefined) { if (p.enabled && !recipients(e.to).length) throw new Error('Add the recipient first.'); e.enabled = !!p.enabled; }
+  const addr = (v: unknown) => { const t = str(v, 500).trim(); if (t && recipients(t).length !== t.split(/[;,\s]+/).filter(Boolean).length) throw new Error('Check the email address(es).'); return t; };
+  if (p.to !== undefined) e.to = addr(p.to);
+  if (p.supervisorTo !== undefined) e.supervisorTo = addr(p.supervisorTo);
+  for (const k of Object.keys(EMAIL_KINDS) as (keyof typeof EMAIL_KINDS)[]) if (p[k] !== undefined) e[k] = !!p[k];
+  if (p.enabled !== undefined) {
+    if (p.enabled && !recipients(e.to).length && !recipients(e.supervisorTo).length) throw new Error('Add a recipient first.');
+    if (p.enabled && !e.enabled) e.enabledAtUtc = new Date().toISOString();
+    e.enabled = !!p.enabled;
+  }
+  if (p.handoverTime !== undefined) { const t = str(p.handoverTime, 5); if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error('Use HH:MM, e.g. 06:00'); a.handover = { time: t }; }
   a.email = e; rt.saveApp(a, user.upn);
   return emailStatus(rt);
 });
-def('emailStatus', 'viewer', (rt) => emailStatus(rt));
+def('emailStatus', 'viewer', (rt) => ({ ...emailStatus(rt), handoverTime: rt.app.handover?.time ?? '06:00' }));
+def('handover', 'viewer', (rt) => getHandover(rt.db));
 def('saveSite', 'admin', (rt, p, user) => {
   const s = p.site as SiteConfig;
   if (!s || !Array.isArray(s.roster) || !s.roster.length) throw new Error('Invalid site configuration');

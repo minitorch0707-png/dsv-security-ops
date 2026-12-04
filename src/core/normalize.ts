@@ -121,6 +121,7 @@ export function normalizeAnswers(env: IntakeEnvelope): NormalizedSubmission {
         managementNotified: inPath('C') ? pick('management_notified', true) : null,
         notificationRef: str(a['notification_ref']),
         skippedExplanation: str(a['skipped_explanation']),
+        ...(a['urgent_checks'] !== undefined ? { urgentChecks: arr(a['urgent_checks']) } : {}),
       };
       if (inPath('C')) {
         if (!discrepancy.details) issues.push({ code: 'missing_required', severity: 'error', field: 'issue_details', message: 'Issue details missing' });

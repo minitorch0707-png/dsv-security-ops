@@ -41,8 +41,9 @@ export function deriveExceptions(siteId: string, n: NormalizedSubmission, rules:
         const reasons = ['check_status:issue_found'];
         let severity: Severity = 'medium';
         let urgent = false;
-        if (rules.urgentChecks.includes(c.key)) { urgent = true; severity = 'urgent'; reasons.push(`policy:urgent_check:${c.key}`); }
-        if (guardUrgent && (d!.affectedChecks.includes(c.key) || d!.affectedChecks.length === 0 || d!.affectedChecks.every((x) => x === 'other'))) {
+        // form 1.3+: the guard's own severity per deficiency decides; the site policy list applies to older forms
+        if (!d?.urgentChecks && rules.urgentChecks.includes(c.key)) { urgent = true; severity = 'urgent'; reasons.push(`policy:urgent_check:${c.key}`); }
+        if (d?.urgentChecks ? d.urgentChecks.includes(c.key) : guardUrgent && (d!.affectedChecks.includes(c.key) || d!.affectedChecks.length === 0 || d!.affectedChecks.every((x) => x === 'other'))) {
           urgent = true; severity = 'urgent'; reasons.push(`guard_flag:${d!.urgency}/${d!.outageCategory}`);
         }
         if (!urgent && guardUnsure && rules.routeUnsureToReview) { severity = 'high'; reasons.push('guard_flag:unsure→review'); }

@@ -67,6 +67,8 @@ export type Discrepancy = {
   managementNotified: string | null;
   notificationRef: string | null;
   skippedExplanation: string | null;
+  /** Form 1.3+: the deficiencies the guard marked urgent or out of service (others are routine). */
+  urgentChecks?: string[];
 };
 
 export type UpdateDetails = {
