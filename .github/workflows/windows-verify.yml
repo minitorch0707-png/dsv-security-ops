@@ -53,7 +53,7 @@ jobs:
           @'
           const base='http://127.0.0.1:4791'; const n=Number(process.argv[2]||1); const tag=process.argv[3]||'CI';
           const s=await (await fetch(base+'/schema.json')).json();
-          for(let i=0;i<n;i++){ const a={guard_name:`${tag} Guard ${i+1} (TEST SUBMISSION)`,submission_type:'start_checklist',shift_start_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),shift_type:['weekday_afternoon','weekday_morning','weekday_night'][i%3],has_issue:'no',attestation:'confirmed'};
+          for(let i=0;i<n;i++){ const a={guard_name:`${tag} Guard ${i+1} (TEST SUBMISSION)`,submission_type:'start_checklist',shift_start_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),shift_type:['weekday_afternoon','weekday_morning','weekday_overnight'][i%3],has_issue:'no',attestation:'confirmed'};
             for(const q of s.questions) if(q.key.startsWith('check.')) a[q.key]='good';
             const r=await fetch(base+'/api/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionId:crypto.randomUUID(),answers:a})}); console.log('submit',i+1,r.status,await r.text()); }
           '@ | Set-Content -Encoding utf8 submit.mjs
@@ -100,7 +100,9 @@ jobs:
           $env:DSV_TEST_NOW = $d.ToString("yyyy-MM-ddTHH:mm:ssZ")
           $p = Start-Process -FilePath $env:EXE -ArgumentList '--background','--once' -Wait -PassThru
           "exit code: $($p.ExitCode)"
-          Get-Content "$env:DATA_DIR\headless-log.jsonl" -Tail 1 | Tee-Object scenario2.out.txt
+          "--- all headless runs so far ---"; Get-Content "$env:DATA_DIR\headless-log.jsonl" | Tee-Object scenario2.out.txt
+          "--- databases found ---"; Get-ChildItem "$env:APPDATA","$env:LOCALAPPDATA" -Recurse -Filter ops.sqlite* -ErrorAction SilentlyContinue | ForEach-Object { "{0}  {1} bytes  {2}" -f $_.FullName, $_.Length, $_.LastWriteTime }
+          "--- env seen by this step ---"; "TEST_CLOCK=$env:DSV_ALLOW_TEST_CLOCK NOW=$env:DSV_TEST_NOW"
           if ($p.ExitCode -ne 0) { throw 'background run failed' }
           $j = Get-Content "$env:DATA_DIR\last-background-run.json" -Raw | ConvertFrom-Json
           $j | ConvertTo-Json -Depth 6
