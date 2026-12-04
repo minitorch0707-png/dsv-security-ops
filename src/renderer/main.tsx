@@ -10,7 +10,7 @@ import { Exceptions } from './pages/Exceptions';
 import { Setup } from './pages/Setup';
 import { BrandMark } from './components/ui';
 
-type Who = { user: { upn: string; name: string; roles: string[]; source: string }; environment: 'demo' | 'dsv'; site: { id: string; name: string; zone: string } };
+type Who = { user: { upn: string; name: string; roles: string[]; source: string }; environment: 'demo' | 'dsv'; site: { id: string; name: string; zone: string }; archive: { kind: string; label: string; detail: string } };
 
 function useRoute() {
   const [r, setR] = useState(window.location.hash.slice(1) || '/overview');
@@ -35,7 +35,7 @@ function App() {
   const route = useRoute();
   const [who, setWho] = useState<Who | null>(null);
   const [q, setQ] = useState('');
-  useEffect(() => { api<Who>('whoami').then((w) => { setWho(w); setZone(w.site.zone); }); }, []);
+  useEffect(() => { const load = () => api<Who>('whoami').then((w) => { setWho(w); setZone(w.site.zone); }).catch(() => {}); load(); const t = setInterval(load, 20_000); window.addEventListener('hashchange', load); return () => { clearInterval(t); window.removeEventListener('hashchange', load); }; }, []);
   const [, top, a, b] = route.split('/');
   const page = (() => {
     switch (top) {
@@ -60,7 +60,7 @@ function App() {
         <nav>{NAV.map(([href, label]) => <a key={href} href={`#${href}`} className={activeTop === href.slice(1) ? 'active' : ''} aria-current={activeTop === href.slice(1) ? 'page' : undefined}>{label}</a>)}</nav>
         <div className="side-foot">
           {who && <>
-            <div className={`envbadge env-${who.environment}`}>{who.environment === 'demo' ? 'DEMO — synthetic data' : 'Live archive'}</div>
+            <div className={`envbadge arch-${who.archive.kind}`} title={who.archive.detail}>{who.archive.label}</div>
             <div className="who">{who.user.name}<br /><span>{who.user.roles.join(' · ')}</span></div>
             <div className="who"><span>{who.site.name}<br />Times: {who.site.zone}</span></div>
           </>}
@@ -73,7 +73,7 @@ function App() {
             <input id="gsearch" placeholder="Find by ID, e.g. DSV-BRA-20261124-03" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="submit">Find</button>
           </form>
-          {who?.environment === 'demo' && <div className="demo-strip">Synthetic demo — not DSV records</div>}
+          {who && who.archive.kind !== 'live' && <div className={`demo-strip arch-${who.archive.kind}`} role="status">{who.archive.label}{who.archive.detail ? ` · ${who.archive.detail}` : ''}</div>}
         </div>
         {page}
       </main>

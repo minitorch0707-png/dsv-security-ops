@@ -12,8 +12,16 @@ export interface RelayStore {
   insert(s: StoredSub): Promise<{ seq: number; duplicate: boolean }>;
   since(afterSeq: number, limit: number): Promise<(StoredSub & { seq: number })[]>;
   countFromIpSince(ipHash: string, sinceIso: string): Promise<number>;
+  /** Consumes a single-use pairing code and registers the hash of a desktop app's own feed key. */
+  pair(codeHash: string, keyHash: string, label: string, nowIso: string): Promise<'ok' | 'invalid' | 'used' | 'expired'>;
+  keyValid(keyHash: string): Promise<boolean>;
+  countPairFailuresSince(ipHash: string, sinceIso: string): Promise<number>;
+  notePairFailure(ipHash: string, nowIso: string): Promise<void>;
 }
-export type RelayConfig = { feedToken: string; now?: () => Date; maxPerIpPer10Min?: number };
+/** feedToken: optional break-glass key (Worker secret). relayLabel: shown in the app, e.g. "PILOT — owner's test account" or "DSV Brampton — manager-owned". */
+export type RelayConfig = { feedToken?: string; relayLabel?: string; now?: () => Date; maxPerIpPer10Min?: number };
+/** Pairing codes: 10 Crockford base32 characters (shown as XXXXX-XXXXX), single use, short expiry. */
+export const normalizePairCode = (c: string) => c.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 export type RelayRequest = { method: string; url: string; header(name: string): string | null; text(): Promise<string>; ip: string };
 export type RelayResponse = { status: number; headers: Record<string, string>; body: string };
 
@@ -66,7 +74,22 @@ export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayCon
     if (req.method === 'GET' && p === '/form.js') return { status: 200, headers: { ...SEC, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' }, body: FORM_JS };
     if (req.method === 'GET' && p === '/form.css') return { status: 200, headers: { ...SEC, 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' }, body: FORM_CSS };
     if (req.method === 'GET' && p === '/schema.json') return { status: 200, headers: { ...SEC, 'content-type': 'application/json', 'cache-control': 'public, max-age=300' }, body: schemaJson() };
-    if (req.method === 'GET' && p === '/api/health') return json(200, { ok: true, service: 'dsv-shift-relay' });
+    if (req.method === 'GET' && p === '/api/health') return json(200, { ok: true, service: 'dsv-shift-relay', label: cfg.relayLabel ?? null });
+
+    if (req.method === 'POST' && p === '/api/pair') {
+      if (!(req.header('content-type') ?? '').startsWith('application/json')) return json(415, { error: 'JSON only' });
+      const raw = await req.text();
+      if (raw.length > 2048) return json(413, { error: 'too large' });
+      let j: { code?: string; keyHash?: string; label?: string };
+      try { j = JSON.parse(raw); } catch { return json(400, { error: 'bad request' }); }
+      const ipHash = await sha256Hex(`${req.ip}|dsv-relay-pair`);
+      if ((await store.countPairFailuresSince(ipHash, new Date(now.getTime() - 60 * 60_000).toISOString())) >= 10) return json(429, { error: 'too many wrong pairing codes from this network; wait an hour' });
+      const code = normalizePairCode(String(j.code ?? ''));
+      if (code.length !== 10 || !/^[0-9a-f]{64}$/.test(String(j.keyHash ?? ''))) { await store.notePairFailure(ipHash, now.toISOString()); return json(400, { error: 'That pairing code is not valid.' }); }
+      const r = await store.pair(await sha256Hex(`pair|${code}`), String(j.keyHash), String(j.label ?? 'desktop').slice(0, 60), now.toISOString());
+      if (r !== 'ok') { await store.notePairFailure(ipHash, now.toISOString()); return json(r === 'used' ? 409 : 400, { error: r === 'used' ? 'That pairing code was already used. Ask for a new one.' : r === 'expired' ? 'That pairing code has expired. Ask for a new one.' : 'That pairing code is not valid.' }); }
+      return json(200, { ok: true, label: cfg.relayLabel ?? null });
+    }
 
     if (req.method === 'POST' && p === '/api/submit') {
       if (!(req.header('content-type') ?? '').startsWith('application/json')) return json(415, { error: 'JSON only' });
@@ -90,12 +113,13 @@ export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayCon
     if (req.method === 'GET' && p === '/api/feed') {
       const auth = req.header('authorization') ?? '';
       const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-      if (!cfg.feedToken || cfg.feedToken.length < 24) return json(503, { error: 'feed token is not configured on the relay' });
-      if (!safeEqual(tok, cfg.feedToken)) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
+      const master = !!cfg.feedToken && cfg.feedToken.length >= 24 && safeEqual(tok, cfg.feedToken);
+      const paired = tok.length >= 24 && (await store.keyValid(await sha256Hex(tok)));
+      if (!master && !paired) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
       const after = Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0);
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') ?? 200) || 200));
       const rows = await store.since(after, limit);
-      return json(200, { service: 'dsv-shift-relay', serverTime: now.toISOString(), items: rows.map((r) => ({ seq: r.seq, id: r.id, receivedAt: r.receivedAt, answers: r.answers, userAgent: r.userAgent })), nextAfter: rows.length ? rows[rows.length - 1].seq : after, more: rows.length === limit });
+      return json(200, { service: 'dsv-shift-relay', label: cfg.relayLabel ?? null, serverTime: now.toISOString(), items: rows.map((r) => ({ seq: r.seq, id: r.id, receivedAt: r.receivedAt, answers: r.answers, userAgent: r.userAgent })), nextAfter: rows.length ? rows[rows.length - 1].seq : after, more: rows.length === limit });
     }
     return { status: 404, headers: SEC, body: 'Not found' };
   } catch (e) {

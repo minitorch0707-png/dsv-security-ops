@@ -17,7 +17,8 @@ import { goLiveDate, snapshotAndFacts, toSnapReport } from '../store/snapshot';
 import { publishPeriod, scheduledRunUtc } from '../store/publish';
 import { archiveJson, auditScopeCsv, exceptionsCsv, recordDetail, recordPrintHtml } from '../store/exports';
 import { askReports } from '../core/chat';
-import { checkBaseUrl, normalizeBaseUrl, testRelay } from '../adapters/relay/feed';
+import { checkBaseUrl, normalizeBaseUrl, pairRelay, testRelay } from '../adapters/relay/feed';
+import os from 'node:os';
 import { getLive } from '../store/live';
 import { getJson, setJson } from '../store/state';
 import { APP_VERSION } from '../worker/runtime';
@@ -50,6 +51,8 @@ export type HostServices = {
   setRelayToken(token: string | null): void;
   hasRelayToken(): boolean;
   copyText(text: string): void;
+  pickFolder?(): Promise<string | null>;
+  openPath?(p: string): Promise<void>;
   /** Background job (scheduler) install state; null where unsupported. */
   background?: { status(): Promise<{ installed: boolean; detail: string; supported: boolean }>; install(): Promise<{ installed: boolean; detail: string }>; remove(): Promise<{ installed: boolean; detail: string }> };
 };
@@ -68,11 +71,26 @@ export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollam
 
 const slim = (l: ReturnType<typeof getLive>) => (l ? { kind: l.kind, periodStart: l.periodStart, generatedAtUtc: l.generatedAtUtc, mode: l.mode, fallbackReason: l.fallbackReason, recordCount: l.recordCount, html: l.html } : null);
 const formUrlOf = (rt: Runtime) => (rt.app.relay.baseUrl ? `${normalizeBaseUrl(rt.app.relay.baseUrl)}/f` : rt.app.intake.formUrl || '');
-const relayInfo = (rt: Runtime, host: HostServices) => ({ baseUrl: rt.app.relay.baseUrl, hasToken: host.hasRelayToken() || !!rt.relayToken(), formUrl: formUrlOf(rt) || null, configured: !!rt.app.relay.baseUrl });
+const relayInfo = (rt: Runtime, host: HostServices) => ({ label: rt.app.relay.label ?? null, pairedAtUtc: rt.app.relay.pairedAtUtc ?? null, baseUrl: rt.app.relay.baseUrl, hasToken: host.hasRelayToken() || !!rt.relayToken(), formUrl: formUrlOf(rt) || null, configured: !!rt.app.relay.baseUrl });
+const lastAiSuccess = (rt: Runtime) => {
+  const p = rt.db.prepare("SELECT generated_at_utc FROM publications WHERE mode = 'ollama' ORDER BY generated_at_utc DESC LIMIT 1").get() as Row | undefined;
+  const t = getJson<any>(rt.db, 'worker_state', 'ai_test', null);
+  const cands = [p?.generated_at_utc, t?.mode === 'ollama' ? t.atUtc : null, ...(['daily', 'weekToDate'] as const).map((k) => { const l = getLive(rt.db, k); return l?.mode === 'ollama' ? l.generatedAtUtc : null; })].filter(Boolean) as string[];
+  return cands.sort().pop() ?? null;
+};
 const finalFiles = (rt: Runtime) => rt.db.prepare("SELECT at_utc, entity_id AS summary_id, details_json FROM audit_events WHERE action = 'briefing_files_saved' ORDER BY id DESC LIMIT 5").all().map((r: any) => ({ at: r.at_utc, summaryId: r.summary_id, ...JSON.parse(r.details_json) }));
+export function archiveState(rt: Runtime): { kind: 'demo' | 'not_connected' | 'empty' | 'pilot' | 'live'; label: string; detail: string } {
+  if (rt.env === 'demo') return { kind: 'demo', label: 'DEMO — synthetic data', detail: 'Developer demo database.' };
+  const n = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c);
+  const pilot = /pilot|test/i.test(rt.app.relay.label ?? '');
+  if (!rt.app.relay.baseUrl && n === 0) return { kind: 'not_connected', label: 'EMPTY — no form connected', detail: 'Connect the hosted form in Setup & health.' };
+  if (n === 0) return { kind: 'empty', label: pilot ? 'PILOT — empty archive' : 'EMPTY ARCHIVE', detail: 'Waiting for the first submission.' };
+  if (pilot) return { kind: 'pilot', label: 'PILOT DATA — test form, not operational', detail: rt.app.relay.label ?? '' };
+  return { kind: 'live', label: 'LIVE ARCHIVE', detail: rt.app.relay.label ?? rt.app.relay.baseUrl };
+}
 const today = (rt: Runtime) => DateTime.now().setZone(rt.site.timeZone).toISODate()!;
 
-def('whoami', 'viewer', (rt, _p, user) => ({ user, environment: rt.env, site: { id: rt.site.siteId, name: rt.site.displayName, zone: rt.site.timeZone }, formSchemaVersion: FORM_SCHEMA_VERSION, checks: CHECKS.map((c) => ({ key: c.key, label: c.label })), shiftTypes: SHIFT_TYPES }));
+def('whoami', 'viewer', (rt, _p, user) => ({ user, environment: rt.env, archive: archiveState(rt), site: { id: rt.site.siteId, name: rt.site.displayName, zone: rt.site.timeZone }, formSchemaVersion: FORM_SCHEMA_VERSION, checks: CHECKS.map((c) => ({ key: c.key, label: c.label })), shiftTypes: SHIFT_TYPES }));
 
 def('overview', 'viewer', async (rt, _p, _u, host) => {
   const t = today(rt);
@@ -94,7 +112,7 @@ def('overview', 'viewer', async (rt, _p, _u, host) => {
     lastRecord: ((rt.db.prepare('SELECT MAX(received_at_utc) m FROM intake_records').get() as Row).m as string | null) ?? null,
     sources: rt.db.prepare('SELECT transport, COUNT(*) c FROM intake_records GROUP BY transport').all(),
     aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
-    finals: finalFiles(rt),
+    finals: finalFiles(rt), archive: archiveState(rt), outputFolder: rt.app.output?.folder || rt.defaultOutputDir || null,
   };
 });
 
@@ -201,7 +219,7 @@ def('setup', 'viewer', async (rt, _p, _u, host) => {
     environment: rt.env, dataDir: rt.dir, app: rt.app,
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
     counts: (() => { const c = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c); const im = rt.db.prepare("SELECT COUNT(*) c, MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as Row; return { records: c, imports: Number(im.c), lastImportUtc: im.m ?? null }; })(),
-    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
+    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), archive: archiveState(rt), outputFolder: rt.app.output?.folder || rt.defaultOutputDir || null, lastAiSuccess: lastAiSuccess(rt), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
   };
@@ -261,6 +279,29 @@ def('relaySave', 'admin', (rt, p, user, host) => {
   }
   return relayInfo(rt, host);
 });
+def('relayPair', 'admin', async (rt, p, user, host) => {
+  const base = checkBaseUrl(normalizeBaseUrl(str(p.baseUrl, 300)));
+  const code = str(p.code, 40).trim();
+  if (!code) throw new Error('Enter the pairing code.');
+  const n = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c);
+  if (n > 0 && rt.app.relay.baseUrl && normalizeBaseUrl(rt.app.relay.baseUrl) !== base) throw new Error(`This archive already holds ${n} record(s) from ${rt.app.relay.label ?? rt.app.relay.baseUrl}. To keep pilot and live records apart: Export archive, then Setup → Clear all records, then pair the new form.`);
+  const r = await pairRelay({ baseUrl: base, code, label: `${os.hostname()} (${process.platform})` });
+  const t = await testRelay({ baseUrl: base, token: r.key });
+  if (!t.ok) throw new Error('Paired, but the feed test failed: ' + t.steps.map((s) => s.detail).join('; '));
+  host.setRelayToken(r.key);
+  const a = structuredClone(rt.app);
+  a.relay = { baseUrl: base, label: t.label ?? r.label, pairedAtUtc: new Date().toISOString() }; a.sync.source = 'relay';
+  rt.saveApp(a, user.upn);
+  rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'relay_paired', 'settings', 'relay', JSON.stringify({ baseUrl: base, label: a.relay.label }));
+  return { ...relayInfo(rt, host), steps: t.steps };
+});
+def('chooseOutputFolder', 'admin', async (rt, _p, user, host) => {
+  const d = await host.pickFolder?.();
+  if (!d) return { folder: rt.app.output.folder || rt.defaultOutputDir || null, cancelled: true };
+  const a = structuredClone(rt.app); a.output = { folder: d }; rt.saveApp(a, user.upn);
+  return { folder: d };
+});
+def('openOutputFolder', 'viewer', async (rt, _p, _u, host) => { const d = rt.app.output.folder || rt.defaultOutputDir; if (!d) throw new Error('No folder configured.'); fs.mkdirSync(d, { recursive: true }); await host.openPath?.(d); return { ok: true }; });
 def('relayTest', 'admin', async (rt, p, _u, host) => {
   const base = str(p.baseUrl ?? rt.app.relay.baseUrl, 300);
   const token = typeof p.token === 'string' && p.token.trim() ? p.token.trim() : rt.relayToken();

@@ -14,6 +14,7 @@
     "demo:reset": "node --disable-warning=ExperimentalWarning dist/worker.cjs --env demo seed-demo --reset",
     "samples": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs",
     "signage": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs signage",
+    "relay:pair-code": "cd relay && node scripts/pair-code.mjs",
     "relay:build": "esbuild relay/src/node.ts --bundle --platform=node --format=cjs --outfile=dist/relay.cjs --log-level=warning",
     "e2e": "npm run build && npm run relay:build && node test/e2e/desktop.e2e.mjs test-results",
     "dist:mac": "npm run build && electron-builder --mac --arm64 --publish never",

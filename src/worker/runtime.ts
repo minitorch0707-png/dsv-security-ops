@@ -18,10 +18,12 @@ export type AppConfig = {
   notifications: { channel: 'demo' | 'flow_webhook' | 'none'; flowWebhookUrl?: string; demoMode: 'ok' | 'fail' | 'timeout'; emailEnabled: false; weeklyPush: boolean };
   sync: { source: 'demo-local' | 'manual-import' | 'relay'; intervalMinutes: number };
   /** Owner-run hosted form (relay/). The feed key is NOT stored here: it lives in OS secure storage. */
-  relay: { baseUrl: string };
+  relay: { baseUrl: string; label?: string | null; pairedAtUtc?: string | null };
   /** Microsoft Forms export import. `formLabel` is the stable form id used for de-duplication across exports. */
   forms: { formLabel: string; exportTimeZone: string };
   intake: { formUrl: string; demoPort: number; lanPreview: boolean; postLabel: string };
+  /** Final weekly briefings (HTML + PDF) are copied here automatically at the cutoff. Empty = <Documents>/DSV Weekly Briefings. */
+  output: { folder: string };
   linkBase: string;
 };
 
@@ -35,6 +37,7 @@ export function defaultAppConfig(env: Env): AppConfig {
     relay: { baseUrl: '' },
     forms: { formLabel: 'security-checklist-form', exportTimeZone: 'America/Toronto' },
     intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse' },
+    output: { folder: '' },
     linkBase: 'dsvops://',
   };
 }
@@ -64,6 +67,8 @@ export type Runtime = {
   relayToken: () => string | null;
   /** Renders HTML to PDF (Electron only). When set, final weekly briefings are also saved as PDF files. */
   pdf?: (html: string) => Promise<Buffer>;
+  /** Default folder for final weekly files when app.output.folder is empty (Electron sets <Documents>/DSV Weekly Briefings). */
+  defaultOutputDir?: string;
   saveSite(cfg: SiteConfig, actor: string): void;
   saveApp(cfg: AppConfig, actor: string): void;
   close(): void;
@@ -74,6 +79,7 @@ export function openRuntime(env: Env, opts: { dbFile?: string } = {}): Runtime {
   const db = openDb(opts.dbFile ?? path.join(dir, 'ops.sqlite'));
   let site = getJson<SiteConfig>(db, 'settings', 'site_config', DEFAULT_SITE_CONFIG);
   let app = { ...defaultAppConfig(env), ...getJson<Partial<AppConfig>>(db, 'settings', 'app_config', {}), environment: env } as AppConfig;
+  app.output ??= { folder: '' };
   const rt: Runtime = {
     env, dir, db, site, app,
     leases: new SqliteLeaseStore(db),

@@ -54,7 +54,19 @@ export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: n
   let pdf: string | null = null, pdfError: string | null = null;
   if (rt.pdf) { try { fs.writeFileSync(base + '.pdf', await rt.pdf(html)); pdf = base + '.pdf'; } catch (e) { pdfError = (e as Error).message; } }
   else pdfError = 'No PDF renderer available in this process.';
-  audit(rt.db, new Date().toISOString(), 'worker', 'briefing_files_saved', 'briefing', summaryId, { revision, html: base + '.html', pdf, pdfError });
+  // Copy to the manager-visible folder (no app account needed to open these files).
+  const outDir = rt.app.output?.folder || rt.defaultOutputDir || null;
+  let shared: string | null = null, sharedError: string | null = null;
+  if (outDir) {
+    try {
+      fs.mkdirSync(outDir, { recursive: true });
+      const name = path.basename(base);
+      fs.copyFileSync(base + '.html', path.join(outDir, name + '.html'));
+      if (pdf) fs.copyFileSync(pdf, path.join(outDir, name + '.pdf'));
+      shared = path.join(outDir, name + (pdf ? '.pdf' : '.html'));
+    } catch (e) { sharedError = (e as Error).message; }
+  }
+  audit(rt.db, new Date().toISOString(), 'worker', 'briefing_files_saved', 'briefing', summaryId, { revision, html: base + '.html', pdf, pdfError, shared, sharedError });
   return { html: base + '.html', pdf, pdfError };
 }
 

@@ -15,7 +15,8 @@ function stateReason(d: any): { tone: 'bad' | 'warn' | 'info'; text: string } | 
   if (sy.lastError && sy.consecutiveFailures > 0) return { tone: 'bad', text: `The last sync failed (${sy.consecutiveFailures} in a row): ${sy.lastError}. Already-collected records are safe; briefings show the last data received.` };
   if (!sy.lastSuccessUtc) return { tone: 'info', text: 'Waiting for the first sync (runs every 5 minutes while the app or background job is running).' };
   if (d.records === 0) return { tone: 'info', text: 'Connected and syncing. No submissions have arrived yet — scan the QR and submit the form. Briefings appear automatically after the first one.' };
-  if (d.goLive && d.records && !d.live.daily && !d.live.weekToDate) return { tone: 'info', text: 'Records are in; the briefings are being prepared on the next cycle.' };
+  if (d.records && !d.live.daily && !d.live.weekToDate) return { tone: 'info', text: 'Briefing pending: records are in and the daily and week-to-date briefings are built on the next cycle (within 5 minutes). Use Sync now to build them immediately.' };
+  if (d.aiDiag && !['disabled', 'ready', 'last_run_fallback'].includes(d.aiDiag.state)) return { tone: 'warn', text: `Ollama unavailable — ${d.aiDiag.headline} Briefings and chat still work with template wording. ${d.aiDiag.steps[0] ?? ''}` };
   return null;
 }
 
@@ -48,6 +49,7 @@ export function Overview() {
         <table className="tbl"><tbody>
           <tr><th>Records came from</th><td>{src}</td><th>Records</th><td>{data.records}{data.lastRecord ? <span className="muted"> · latest received {fmt(data.lastRecord)}</span> : null}</td></tr>
           <tr><th>Last successful sync</th><td>{sy.lastSuccessUtc ? fmt(sy.lastSuccessUtc) : <span className="muted">never</span>}</td><th>Next scheduled run</th><td>{h.heartbeat?.nextScheduledUtc ? fmt(h.heartbeat.nextScheduledUtc) : <span className="muted">after the first cycle</span>}</td></tr>
+          <tr><th>Connected form</th><td>{data.relay.label ?? (data.relay.configured ? 'unlabelled' : 'none')}{data.relay.formUrl ? <div className="small mono">{data.relay.formUrl}</div> : null}</td><th>Final PDFs saved to</th><td>{data.outputFolder ? <><span className="small mono">{data.outputFolder}</span> <button className="btn-ghost" onClick={() => api('openOutputFolder').catch((e) => setToast(e.message))}>Open folder</button></> : '—'}</td></tr>
           <tr><th>Final weekly briefing</th><td>week of {fmtDay(data.expectedBriefing.periodStart)} saved at {fmt(data.expectedBriefing.scheduledUtc)}</td><th>Wording last run</th><td>{b ? (b.mode === 'ollama' ? 'local model' : 'template') : '—'}{data.aiTest ? <span className="muted"> · model test {fmt(data.aiTest.atUtc)}: {data.aiTest.mode === 'ollama' ? `worked (${(data.aiTest.millis / 1000).toFixed(1)} s)` : `template — ${data.aiTest.fallbackReason ?? 'AI off'}`}</span> : <span className="muted"> · no model test yet (Setup → Local AI → Test now)</span>}</td></tr>
         </tbody></table>
         {reason && <div className={`alert alert-${reason.tone} small`} role="status" style={{ marginTop: 10 }}>{reason.text}</div>}

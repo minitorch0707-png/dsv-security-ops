@@ -60,18 +60,38 @@ export async function pullFeed(o: { baseUrl: string; token: string | null; after
 }
 
 /** One-shot connection test used by Setup: health (public), then the private feed with the key. */
-export async function testRelay(o: { baseUrl: string; token: string | null; fetchFn?: FeedFetch }): Promise<{ ok: boolean; steps: { step: string; ok: boolean; detail: string }[] }> {
+export async function testRelay(o: { baseUrl: string; token: string | null; fetchFn?: FeedFetch }): Promise<{ ok: boolean; label: string | null; steps: { step: string; ok: boolean; detail: string }[] }> {
   const steps: { step: string; ok: boolean; detail: string }[] = [];
+  let label: string | null = null;
   let base: string;
-  try { base = checkBaseUrl(o.baseUrl); } catch (e) { return { ok: false, steps: [{ step: 'Form address', ok: false, detail: (e as Error).message }] }; }
+  try { base = checkBaseUrl(o.baseUrl); } catch (e) { return { ok: false, label, steps: [{ step: 'Form address', ok: false, detail: (e as Error).message }] }; }
   const f = o.fetchFn ?? (fetch as unknown as FeedFetch);
   try {
     const h = await f(`${base}/api/health`, { signal: AbortSignal.timeout(15_000) });
     const hj = h.ok ? await h.json() : null;
-    steps.push({ step: 'Form is online', ok: !!hj?.ok, detail: hj?.ok ? base + '/f' : `HTTP ${h.status}` });
-    if (!hj?.ok) return { ok: false, steps };
-  } catch (e) { steps.push({ step: 'Form is online', ok: false, detail: `Could not reach it: ${(e as Error).message.slice(0, 100)}` }); return { ok: false, steps }; }
+    steps.push({ step: 'Form is online', ok: !!hj?.ok, detail: hj?.ok ? base + '/f' + (hj.label ? ` — ${hj.label}` : '') : `HTTP ${h.status}` });
+    label = hj?.label ?? null;
+    if (!hj?.ok) return { ok: false, label, steps };
+  } catch (e) { steps.push({ step: 'Form is online', ok: false, detail: `Could not reach it: ${(e as Error).message.slice(0, 100)}` }); return { ok: false, label, steps }; }
   try { const p = await pullFeed({ baseUrl: base, token: o.token, after: 0, formLabel: 'test', fetchFn: f }); steps.push({ step: 'Private feed key accepted', ok: true, detail: `${p.envelopes.length}${p.more ? '+' : ''} submission(s) waiting` }); }
   catch (e) { steps.push({ step: 'Private feed key accepted', ok: false, detail: (e as Error).message }); }
-  return { ok: steps.every((s) => s.ok), steps };
+  return { ok: steps.every((s) => s.ok), label, steps };
+}
+
+/**
+ * Pairs this computer with the relay: the app makes its own random feed key, sends only its SHA-256 hash together
+ * with a single-use pairing code, and keeps the key in the OS secure store. The key itself never leaves the computer.
+ */
+export async function pairRelay(o: { baseUrl: string; code: string; label: string; fetchFn?: typeof fetch }): Promise<{ key: string; label: string | null }> {
+  const base = checkBaseUrl(o.baseUrl);
+  const { randomBytes, createHash } = await import('node:crypto');
+  const key = randomBytes(32).toString('base64url');
+  const keyHash = createHash('sha256').update(key).digest('hex');
+  const f = o.fetchFn ?? fetch;
+  let res: Response;
+  try { res = await f(`${base}/api/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: o.code, keyHash, label: o.label.slice(0, 60) }), signal: AbortSignal.timeout(15_000) }); }
+  catch (e) { throw new FeedError('unreachable', `Could not reach the hosted form (${(e as Error).message.slice(0, 80)}). Check the internet connection and the address.`); }
+  const j: any = await res.json().catch(() => ({}));
+  if (!res.ok) throw new FeedError('unauthorized', j.error ?? `Pairing failed (HTTP ${res.status}).`);
+  return { key, label: j.label ?? null };
 }

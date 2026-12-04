@@ -92,3 +92,27 @@ describe('hosted relay', () => {
     expect(all.nextAfter).toBe(all.items[all.items.length - 1].seq);
   });
 });
+
+describe('pairing (desktop app registers its own key)', () => {
+  it('a single-use code registers a key hash; the key then reads the feed; reuse, expiry and bad codes are refused', async () => {
+    const { sqliteStore, startRelay } = await import('../relay/src/node');
+    const { pairRelay, testRelay } = await import('../src/adapters/relay/feed');
+    const { createHash } = await import('node:crypto');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pair-'));
+    const store = sqliteStore(path.join(dir, 'p.sqlite'));
+    const r = await startRelay({ port: 0, dbFile: '', store, cfg: { relayLabel: 'PILOT test' } });
+    const h = (c: string) => createHash('sha256').update(`pair|${c}`).digest('hex');
+    store.addPairCode(h('ABCDE12345'), 't', new Date(Date.now() + 60_000).toISOString());
+    store.addPairCode(h('OLDOLD0000'.replace(/O/g, '0')), 't', new Date(Date.now() - 1000).toISOString());
+    expect((await fetch(`${r.url}/api/feed`, { headers: { authorization: 'Bearer ' + 'x'.repeat(40) } })).status).toBe(401);
+    const p = await pairRelay({ baseUrl: r.url, code: 'abcde-12345', label: 'mac' });
+    expect(p.label).toBe('PILOT test');
+    const t = await testRelay({ baseUrl: r.url, token: p.key });
+    expect(t.ok).toBe(true); expect(t.label).toBe('PILOT test');
+    await expect(pairRelay({ baseUrl: r.url, code: 'ABCDE-12345', label: 'again' })).rejects.toThrow(/already used/);
+    await expect(pairRelay({ baseUrl: r.url, code: '00000-00000'.replace(/0/g, 'O'), label: 'x' })).rejects.toThrow(/expired|not valid/);
+    await expect(pairRelay({ baseUrl: r.url, code: 'ZZZZZ-ZZZZZ', label: 'x' })).rejects.toThrow(/not valid/);
+    expect((await fetch(`${r.url}/api/feed`, { headers: { authorization: 'Bearer ' + p.key.slice(0, -1) + 'A' } })).status).toBe(401);
+    void createHash; await r.close();
+  });
+});

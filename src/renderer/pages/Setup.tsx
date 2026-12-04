@@ -16,7 +16,7 @@ function AiCard({ s, save, onToast, reload }: { s: any; save: (p: any, m?: strin
     </>}>
       <p><Chip tone={tone as any}>{d.state.replace(/_/g, ' ')}</Chip> {d.headline}</p>
       {d.steps.map((x: string, i: number) => <p key={i} className="small">• {x}</p>)}
-      <dl className="dl small"><dt>Active model</dt><dd>{d.activeModel ?? 'none'}{d.digest ? ` @ ${String(d.digest).slice(0, 12)}` : ''}</dd><dt>Runtime</dt><dd>{d.version ? `Ollama ${d.version}, loopback only` : 'not responding'}</dd><dt>Last briefing</dt><dd>{d.lastRun ? `${d.lastRun.mode === 'ollama' ? 'Local AI wording' : 'Factual template'}${d.lastRun.fallbackReason ? ' — ' + d.lastRun.fallbackReason : ''}` : 'none yet'}</dd></dl>
+      <dl className="dl small"><dt>Active model</dt><dd>{d.activeModel ?? 'none'}{d.digest ? ` @ ${String(d.digest).slice(0, 12)}` : ''}</dd><dt>Runtime</dt><dd>{d.version ? `Ollama ${d.version}, loopback only` : 'not responding'}</dd><dt>Last successful local-AI run</dt><dd>{s.lastAiSuccess ? fmt(s.lastAiSuccess) : 'none yet'}{s.aiTest ? ` · last test ${fmt(s.aiTest.atUtc)}: ${s.aiTest.mode === 'ollama' ? `worked (${(s.aiTest.millis / 1000).toFixed(1)} s)` : `template — ${s.aiTest.fallbackReason ?? 'AI off'}`}` : ''}</dd><dt>Last briefing</dt><dd>{d.lastRun ? `${d.lastRun.mode === 'ollama' ? 'Local AI wording' : 'Factual template'}${d.lastRun.fallbackReason ? ' — ' + d.lastRun.fallbackReason : ''}` : 'none yet'}</dd></dl>
       <label className="chk"><input type="checkbox" checked={s.app.ai.enabled} onChange={(e) => save({ aiEnabled: e.target.checked })} /> Use the local Ollama model to phrase highlights (facts, counts and links always come from code)</label>
       <label className="field">Approved model<select value={s.app.ai.model} onChange={(e) => save({ aiModel: e.target.value })}>{s.app.ai.approvedModels.map((m: string) => <option key={m}>{m}</option>)}</select></label>
       {d.state === 'model_missing' && <button disabled={!!busy} onClick={() => run('p', () => api('aiPull'), () => 'Model downloaded')}>{busy === 'p' ? 'Downloading… (a few minutes)' : 'Download approved model'}</button>}
@@ -52,28 +52,49 @@ function ShiftTimes({ s, onToast, reload }: { s: any; onToast: (m: string) => vo
 
 function HostedForm({ s, onToast, reload }: { s: any; onToast: (m: string) => void; reload: () => void }) {
   const [url, setUrl] = useState<string>(s.relay.baseUrl);
+  const [code, setCode] = useState('');
   const [key, setKey] = useState('');
+  const [useKey, setUseKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const [steps, setSteps] = useState<{ step: string; ok: boolean; detail: string }[] | null>(null);
-  const [saved, setSaved] = useState(s.relay.configured && s.relay.hasToken);
-  const save = async () => {
+  const connected = s.relay.configured && s.relay.hasToken;
+  const pair = async () => {
+    setBusy(true); setSteps(null);
+    try { const r = await api('relayPair', { baseUrl: url, code }); setSteps(r.steps); setCode(''); onToast('Paired. The QR is ready below.'); reload(); }
+    catch (e) { onToast((e as Error).message); } finally { setBusy(false); }
+  };
+  const saveKey = async () => {
     setBusy(true); setSteps(null);
     try {
       const t = await api('relayTest', { baseUrl: url, token: key || undefined });
       setSteps(t.steps);
       if (!t.ok) { onToast('The connection test failed — nothing was saved. See the steps below.'); return; }
       await api('relaySave', { baseUrl: url, token: key || undefined });
-      setKey(''); setSaved(true); onToast('Connected. The QR is ready below.'); reload();
+      setKey(''); onToast('Connected. The QR is ready below.'); reload();
     } catch (e) { onToast((e as Error).message); } finally { setBusy(false); }
   };
+  const pilot = /pilot/i.test(s.relay.label ?? '');
   return (
-    <Card title={<>Hosted form <Chip tone={saved ? 'ok' : 'warn'}>{saved ? 'connected' : 'not set up'}</Chip></>}>
-      <p className="small muted">The phone form and its private response feed run on your own free Cloudflare account (deploy steps: <code>relay/README.md</code>). Paste the form address and the feed key you created. The key is stored encrypted by this computer's operating system and is never shown again.</p>
-      <label className="field">Form address (the Worker URL)<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://dsv-shift-form.your-name.workers.dev" /></label>
-      <label className="field">Feed key {s.relay.hasToken ? <span className="muted">(saved — leave empty to keep it)</span> : null}<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.relay.hasToken ? '••••••••••••••••' : 'paste the key'} /></label>
-      <button onClick={save} disabled={busy || !url.trim() || (!key && !s.relay.hasToken)}>{busy ? 'Testing…' : 'Test connection and save'}</button>
+    <Card title={<>Hosted form {connected ? <Chip tone={pilot ? 'warn' : 'ok'}>{pilot ? 'connected — PILOT form' : 'connected'}</Chip> : <Chip tone="warn">not connected</Chip>}</>}>
+      {connected && <table className="tbl small" style={{ marginBottom: 10 }}><tbody>
+        <tr><th>Connected form</th><td>{s.relay.label ?? 'unlabelled relay'}</td></tr>
+        <tr><th>Address</th><td className="mono">{s.relay.formUrl}</td></tr>
+        <tr><th>Paired</th><td>{s.relay.pairedAtUtc ? fmt(s.relay.pairedAtUtc) : 'with a feed key'}</td></tr>
+        <tr><th>Last successful sync</th><td>{s.health.sync.lastSuccessUtc ? fmt(s.health.sync.lastSuccessUtc) : 'not yet'}</td></tr>
+      </tbody></table>}
+      <p className="small muted">{connected ? 'To switch to another form (for example the manager-owned one), enter its address and a new pairing code.' : 'Enter the form address and the one-time pairing code you were given. This computer creates its own private feed key and keeps it in the operating system\'s secure storage; the code stops working after one use.'}</p>
+      <label className="field">Form address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://dsv-shift-form.example.workers.dev" /></label>
+      {!useKey ? <>
+        <label className="field">Pairing code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXXX-XXXXX" autoComplete="off" style={{ fontFamily: 'monospace', letterSpacing: 2 }} /></label>
+        <button onClick={pair} disabled={busy || !url.trim() || code.replace(/[^0-9A-Z]/gi, '').length !== 10}>{busy ? 'Pairing…' : 'Pair this computer'}</button>
+        <button className="btn-ghost" style={{ marginLeft: 8 }} onClick={() => setUseKey(true)}>Use a feed key instead</button>
+      </> : <>
+        <label className="field">Feed key {s.relay.hasToken ? <span className="muted">(saved — leave empty to keep it)</span> : null}<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.relay.hasToken ? '••••••••••••••••' : 'paste the key'} /></label>
+        <button onClick={saveKey} disabled={busy || !url.trim() || (!key && !s.relay.hasToken)}>{busy ? 'Testing…' : 'Test connection and save'}</button>
+        <button className="btn-ghost" style={{ marginLeft: 8 }} onClick={() => setUseKey(false)}>Use a pairing code</button>
+      </>}
       {steps && <ul className="small" style={{ marginTop: 8 }}>{steps.map((x, i) => <li key={i}><Chip tone={x.ok ? 'ok' : 'bad'}>{x.ok ? 'ok' : 'failed'}</Chip> {x.step} — {x.detail}</li>)}</ul>}
-      {saved && <div style={{ marginTop: 12 }}><FormQr refreshKey={s.relay.baseUrl + String(saved)} /></div>}
+      {connected && <div style={{ marginTop: 12 }}><FormQr refreshKey={s.relay.baseUrl + String(s.relay.pairedAtUtc)} /></div>}
     </Card>
   );
 }
@@ -121,6 +142,11 @@ export function Setup() {
           </tbody></table>
         </Card>
         <Background onToast={setToast} />
+        <Card title="Final weekly PDFs folder">
+          <p className="small">At the weekly cutoff the final briefing (PDF + HTML) is saved here automatically, so a manager can open or share it without this app.</p>
+          <p className="mono small">{s.outputFolder ?? '—'}</p>
+          <button className="btn-ghost" onClick={() => api('chooseOutputFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openOutputFolder').catch((e) => setToast(e.message))}>Open folder</button>
+        </Card>
       </div>
 
       <ShiftTimes s={s} onToast={setToast} reload={reload} />

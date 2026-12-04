@@ -19,3 +19,7 @@ real-scans/
 .DS_Store
 coverage/
 test-results/
+
+# per-deployment relay configs (account-specific ids)
+relay/wrangler.*.toml
+relay/.wrangler/

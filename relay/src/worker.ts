@@ -1,8 +1,8 @@
-/** Cloudflare Worker host (free plan is enough). Storage: D1. Secrets: FEED_TOKEN. */
+/** Cloudflare Worker host (free plan is enough). Storage: D1. Desktop apps pair with single-use codes; FEED_TOKEN secret is an optional break-glass key. */
 import { handle, type RelayStore, type StoredSub } from './core';
 
 type D1 = { prepare(q: string): { bind(...a: unknown[]): { first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { last_row_id: number } }> } } };
-export interface Env { DB: D1; FEED_TOKEN: string }
+export interface Env { DB: D1; FEED_TOKEN?: string; RELAY_LABEL?: string }
 
 const d1Store = (db: D1): RelayStore => ({
   async insert(s: StoredSub) {
@@ -22,11 +22,25 @@ const d1Store = (db: D1): RelayStore => ({
     return r.results.map((x) => ({ seq: x.seq, id: x.id, receivedAt: x.received_at, answers: JSON.parse(x.answers), ipHash: x.ip_hash, userAgent: x.user_agent }));
   },
   async countFromIpSince(ipHash, sinceIso) { return Number((await db.prepare('SELECT COUNT(*) c FROM submissions WHERE ip_hash = ? AND received_at >= ?').bind(ipHash, sinceIso).first<{ c: number }>())?.c ?? 0); },
+
+  async pair(codeHash, keyHash, label, nowIso) {
+    const c = await db.prepare('SELECT expires_at, used_at FROM pair_codes WHERE code_hash = ?').bind(codeHash).first<{ expires_at: string; used_at: string | null }>();
+    if (!c) return 'invalid';
+    if (c.used_at) return 'used';
+    if (c.expires_at < nowIso) return 'expired';
+    const u = await db.prepare('UPDATE pair_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL').bind(nowIso, codeHash).run() as any;
+    if ((u.meta?.changes ?? 1) === 0) return 'used';
+    await db.prepare('INSERT OR IGNORE INTO app_keys (key_hash, label, created_at) VALUES (?,?,?)').bind(keyHash, label, nowIso).run();
+    return 'ok';
+  },
+  async keyValid(keyHash) { return !!(await db.prepare('SELECT 1 x FROM app_keys WHERE key_hash = ? AND revoked = 0').bind(keyHash).first()); },
+  async countPairFailuresSince(ipHash, sinceIso) { return Number((await db.prepare('SELECT COUNT(*) c FROM pair_failures WHERE ip_hash = ? AND at >= ?').bind(ipHash, sinceIso).first<{ c: number }>())?.c ?? 0); },
+  async notePairFailure(ipHash, nowIso) { await db.prepare('INSERT INTO pair_failures (ip_hash, at) VALUES (?,?)').bind(ipHash, nowIso).run(); },
 });
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const r = await handle({ method: request.method, url: request.url, header: (h) => request.headers.get(h), text: () => request.text(), ip: request.headers.get('cf-connecting-ip') ?? '' }, d1Store(env.DB), { feedToken: env.FEED_TOKEN });
+    const r = await handle({ method: request.method, url: request.url, header: (h) => request.headers.get(h), text: () => request.text(), ip: request.headers.get('cf-connecting-ip') ?? '' }, d1Store(env.DB), { feedToken: env.FEED_TOKEN, relayLabel: env.RELAY_LABEL });
     return new Response(r.body, { status: r.status, headers: r.headers });
   },
 };

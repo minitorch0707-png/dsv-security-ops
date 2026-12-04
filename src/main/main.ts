@@ -60,6 +60,7 @@ function runBackground() {
       const fromStore = ts.get();
       if (fromStore && !process.env.DSV_RELAY_TOKEN) rt.relayToken = () => fromStore;
       rt.pdf = pdfFromHtml;
+      rt.defaultOutputDir = path.join(app.getPath('documents'), 'DSV Weekly Briefings');
       const bg = backgroundService(process.execPath);
       // Windows GUI-subsystem executables have no console, so every result is also appended to a log file in the data folder.
       const emit = (o: unknown) => { const line = JSON.stringify(o); console.log(line); fs.appendFileSync(path.join(rt.dir, 'headless-log.jsonl'), line + '\n'); };
@@ -129,6 +130,7 @@ function bootDesktop() {
     const stored = ts.get();
     rt.relayToken = () => process.env.DSV_RELAY_TOKEN || ts.get();
     rt.pdf = pdfFromHtml;
+    rt.defaultOutputDir = path.join(app.getPath('documents'), 'DSV Weekly Briefings');
     void stored;
 
     const localUser: User = env === 'demo'
@@ -150,6 +152,8 @@ function bootDesktop() {
       setRelayToken: (t) => ts.set(t),
       hasRelayToken: () => !!ts.get(),
       copyText: (t) => clipboard.writeText(t),
+      async pickFolder() { const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; },
+      async openPath(p) { await shell.openPath(p); },
       background: backgroundService(process.execPath),
     };
 
