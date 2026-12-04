@@ -27,13 +27,6 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MAC_CSC_LINK != '' }}
-      - name: Headless smoke test of the packaged app
-        run: |
-          APP="release/mac-arm64/DSV Security Operations.app/Contents/MacOS/DSV Security Operations"
-          export DSV_OPS_DATA_DIR="$RUNNER_TEMP/smoke"
-          "$APP" --worker --env demo seed-demo
-          "$APP" --worker --env demo cycle
-          "$APP" --worker --env demo health
       - name: Checksums and signing status
         run: |
           cd release
@@ -64,14 +57,6 @@ jobs:
         env:
           CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-      - name: Headless smoke test of the unpacked app (CI runner — NOT a substitute for real Windows install testing)
-        shell: pwsh
-        run: |
-          $env:DSV_OPS_DATA_DIR = "$env:RUNNER_TEMP\smoke"
-          $exe = "release\win-unpacked\DSV Security Operations.exe"
-          & $exe --worker --env demo seed-demo | Out-Host
-          & $exe --worker --env demo cycle | Out-Host
-          & $exe --worker --env demo schedule --print windows --exe "C:\Program Files\DSV Security Operations\DSV Security Operations.exe" | Out-Host
       - name: Checksums and signing status
         shell: pwsh
         run: |

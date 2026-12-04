@@ -1,3 +1,4 @@
+import { logoDataUri, LOGO_ASPECT } from '../../core/brand';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../api';
 
@@ -88,4 +89,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
 export function Toast({ msg, onDone }: { msg: string | null; onDone: () => void }) {
   useEffect(() => { if (msg) { const t = setTimeout(onDone, 5000); return () => clearTimeout(t); } }, [msg, onDone]);
   return msg ? <div className="toast" role="status">{msg}</div> : null;
+}
+
+export function BrandMark({ width = 110 }: { width?: number }) {
+  const h = width / LOGO_ASPECT;
+  // Official clear space = one logo height on every side.
+  return <img src={logoDataUri('white')} alt="DSV" style={{ width, height: h, padding: h, boxSizing: 'content-box', display: 'block' }} />;
 }

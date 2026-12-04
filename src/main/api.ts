@@ -12,12 +12,14 @@ import { ollamaInstalled } from '../core/ai/detect';
 import { computeCoverage, type CoverageReport } from '../core/coverage';
 import { esc } from '../core/render';
 import { BRAND, logoBlock } from '../core/brand';
-import { acceptReport, applyCorrection, exceptionAction, resolveCollision, ingest } from '../store/pipeline';
+import { acceptReport, applyCorrection, exceptionAction, resolveCollision, ingest, idempotencyKeyFor } from '../store/pipeline';
 import { goLiveDate, snapshotAndFacts, toSnapReport } from '../store/snapshot';
 import { publishPeriod, scheduledRunUtc } from '../store/publish';
 import { auditScopeCsv, exceptionsCsv, recordDetail, recordPrintHtml } from '../store/exports';
 import { reconcileNotification } from '../adapters/notify/outbox';
-import { readImportFile } from '../adapters/import/import';
+import fs from 'node:fs';
+import path from 'node:path';
+import { readFormsExport } from '../adapters/import/formsExport';
 import { health, runCycle } from '../worker/jobs';
 import { seedDemo } from '../worker/seed';
 import type { Runtime } from '../worker/runtime';
@@ -25,7 +27,7 @@ import type { SiteConfig } from '../core/config';
 
 type Row = Record<string, any>;
 export type Role = 'viewer' | 'manager' | 'admin';
-export type User = { upn: string; name: string; roles: Role[]; source: 'demo_local_operator' | 'entra' | 'unsigned' };
+export type User = { upn: string; name: string; roles: Role[]; source: 'demo_local_operator' | 'local_operator' };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isDate = (v: unknown): v is string => typeof v === 'string' && DATE.test(v) && DateTime.fromISO(v).isValid;
@@ -38,7 +40,7 @@ export type HostServices = {
   pdfFromHtml(html: string): Promise<Buffer>;
   pickFile(filters: { name: string; extensions: string[] }[]): Promise<string | null>;
   openExternal(url: string): Promise<void>;
-  relaunch(env: 'demo' | 'dsv'): void;
+  resetAndRelaunch(rt: Runtime): void;
   demoIntakeUrl(): string | null;
 };
 
@@ -176,8 +178,9 @@ def('setup', 'viewer', async (rt, _p, _u, host) => {
   const t = today(rt);
   const formUrl = rt.app.intake.formUrl || host.demoIntakeUrl() || '';
   return {
-    environment: rt.env, dataDir: rt.dir, app: { ...rt.app, sync: { ...rt.app.sync, graph: rt.app.sync.graph ? { ...rt.app.sync.graph, workerCertPrivateKeyPath: rt.app.sync.graph.workerCertPrivateKeyPath ? '(set)' : undefined } : undefined } },
+    environment: rt.env, dataDir: rt.dir, app: rt.app,
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
+    counts: (() => { const c = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c); const im = rt.db.prepare("SELECT COUNT(*) c, MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as Row; return { records: c, imports: Number(im.c), lastImportUtc: im.m ?? null }; })(),
     ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, demoIntakeUrl: host.demoIntakeUrl(),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
@@ -188,7 +191,7 @@ def('aiCheck', 'viewer', (rt) => aiDiagnosis(rt));
 def('aiPull', 'admin', async (rt, _p, user) => {
   assertLocalOnly(rt.app.ai);
   const res = await fetch(`${rt.app.ai.baseUrl}/api/pull`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: rt.app.ai.model, stream: false }), signal: AbortSignal.timeout(30 * 60_000) });
-  if (!res.ok) throw new Error(`Ollama could not download the model (HTTP ${res.status}). Check the internet connection or ask DSV IT to provision the model offline.`);
+  if (!res.ok) throw new Error(`Ollama could not download the model (HTTP ${res.status}). Check the internet connection, then try again.`);
   rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'ai_model_pull', 'ai', rt.app.ai.model, '{}');
   return aiDiagnosis(rt);
 });
@@ -203,12 +206,10 @@ def('saveSettings', 'admin', (rt, p, user) => {
   const a = structuredClone(rt.app);
   if (p.aiEnabled !== undefined) a.ai.enabled = !!p.aiEnabled;
   if (p.aiModel !== undefined) { const m = str(p.aiModel, 80); if (!a.ai.approvedModels.includes(m)) throw new Error('Model is not on the approved list'); a.ai.model = m; }
-  if (p.formUrl !== undefined) { const u = str(p.formUrl, 500); if (u && !/^https:\/\/(forms\.office\.com|forms\.microsoft\.com|[a-z0-9-]+\.sharepoint\.com)\//i.test(u) && rt.env === 'dsv') throw new Error('Production form link must be a Microsoft Forms or DSV SharePoint https link'); a.intake.formUrl = u; }
+  if (p.formUrl !== undefined) { const u = str(p.formUrl, 500).trim(); if (u && !/^https:\/\/(forms\.office\.com|forms\.microsoft\.com|forms\.cloud\.microsoft)\//i.test(u) && rt.env === 'dsv') throw new Error('Paste the Microsoft Forms link (it starts with https://forms.office.com/ or https://forms.cloud.microsoft/).'); a.intake.formUrl = u; }
   if (p.postLabel !== undefined) a.intake.postLabel = str(p.postLabel, 120);
-  if (p.demoMode !== undefined) a.notifications.demoMode = oneOf(p.demoMode, ['ok', 'fail', 'timeout'] as const);
+  if (p.exportTimeZone !== undefined) { const z = str(p.exportTimeZone, 60); if (!DateTime.local().setZone(z).isValid) throw new Error('Unknown time zone'); a.forms.exportTimeZone = z; }
   if (p.lanPreview !== undefined) { if (rt.env !== 'demo') throw new Error('LAN preview is a demo-only development option'); a.intake.lanPreview = !!p.lanPreview; }
-  if (p.importFolder !== undefined) a.sync.importFolder = str(p.importFolder, 500);
-  if (p.syncSource !== undefined) { const s = oneOf(p.syncSource, ['demo-local', 'import-folder', 'graph'] as const); if (rt.env === 'dsv' && s === 'demo-local') throw new Error('Demo source is not allowed in the DSV environment'); a.sync.source = s; }
   rt.saveApp(a, user.upn);
   return { ok: true };
 });
@@ -244,24 +245,81 @@ def('signagePdf', 'admin', async (rt, _p, _u, host) => {
   const html = await signageHtml(url, rt.app.intake.postLabel, rt.env === 'demo');
   return { saved: await host.saveFile(`DSV-${rt.site.siteId}-guard-QR-sign.pdf`, await host.pdfFromHtml(html), [{ name: 'PDF', extensions: ['pdf'] }]) };
 });
-def('importFile', 'manager', async (rt, _p, user, host) => {
-  const f = await host.pickFile([{ name: 'Approved export', extensions: ['csv', 'json'] }]);
+/**
+ * Import Forms Responses: reads a Microsoft Forms export (.xlsx, or .csv), keeps a verbatim copy of the file,
+ * stores every original row with its record, and ingests idempotently. Re-importing the same or an overlapping
+ * export never creates duplicates. A response ID that reappears with a different completion time is reported.
+ */
+def('importFormsResponses', 'manager', async (rt, p, user, host) => {
+  const f = typeof p.file === 'string' && p.file ? p.file : await host.pickFile([{ name: 'Microsoft Forms responses (Excel)', extensions: ['xlsx', 'csv'] }]);
   if (!f) return { cancelled: true };
-  const r = readImportFile(f, rt.env);
-  let ingested = 0, duplicates = 0;
-  for (const e of r.envelopes) ingest(rt.db, rt.site, e).duplicateDelivery ? duplicates++ : ingested++;
-  rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'manual_import', 'import', f.split(/[\\/]/).pop()!, JSON.stringify({ sha256: r.sha256, ingested, duplicates, errors: r.errors.length }));
-  return { ingested, duplicates, errors: r.errors };
+  const r = readFormsExport(f, { environment: rt.env, formLabel: rt.app.forms.formLabel, exportTimeZone: rt.app.forms.exportTimeZone });
+  const dir = path.join(rt.dir, 'imports');
+  fs.mkdirSync(dir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const archived = path.join(dir, `${stamp}-${r.sha256.slice(0, 8)}-${path.basename(f).replace(/[^\w.-]/g, '_')}`);
+  fs.writeFileSync(archived, r.bytes, { mode: 0o600 });
+  let ingested = 0, duplicates = 0, needsReview = 0;
+  const conflicts: string[] = [];
+  for (const e of r.envelopes) {
+    const prior = rt.db.prepare('SELECT submitted_at_utc FROM intake_records WHERE idempotency_key = ?').get(idempotencyKeyFor(e)) as Row | undefined;
+    if (prior && prior.submitted_at_utc !== e.submittedAt.utc) conflicts.push(`Response ${e.responseId}: completion time differs from the earlier import (kept the original).`);
+    const res = ingest(rt.db, rt.site, e);
+    if (res.duplicateDelivery) duplicates++; else { ingested++; if (res.status === 'needs_review' || res.status === 'duplicate_review') needsReview++; }
+  }
+  const coverage = rt.db.prepare('SELECT MIN(service_date) a, MAX(service_date) b FROM shift_reports').get() as Row;
+  rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'forms_import', 'import', path.basename(f), JSON.stringify({ sha256: r.sha256, rows: r.rowCount, ingested, duplicates, conflicts: conflicts.length, errors: r.errors.length, archived: path.basename(archived) }));
+  return { file: path.basename(f), rows: r.rowCount, ingested, duplicates, needsReview, conflicts, errors: r.errors.slice(0, 50), unknownColumns: r.unknownColumns, archivedAs: archived, archiveRange: { from: coverage.a ?? null, to: coverage.b ?? null } };
 });
-def('openSource', 'viewer', async (rt, p, _u, host) => {
-  const u = new URL(str(p.url, 1000));
-  const base = rt.app.sync.graph?.sharePointWebUrl;
-  if (u.protocol !== 'https:' || !base || !u.href.startsWith(base)) throw new Error('Only approved SharePoint source links can be opened');
-  await host.openExternal(u.href);
+def('importHistory', 'viewer', (rt) => rt.db.prepare("SELECT at_utc, actor, entity_id AS file, details_json FROM audit_events WHERE action = 'forms_import' ORDER BY id DESC LIMIT 30").all().map((r: any) => ({ at: r.at_utc, file: r.file, ...JSON.parse(r.details_json) })));
+/** One click: publish (or revise) the weekly briefing for the week containing `anchor` and save it as a PDF anyone can open. */
+def('weeklyPdf', 'manager', async (rt, p, user, host) => {
+  const per = periodFor(rt.site, 'weekly', date(p.anchor));
+  const unconfirmed = rt.env === 'dsv' && rt.site.roster.some((r) => r.exampleTimes);
+  if (unconfirmed) return { status: 'refused', reason: 'Shift times have not been confirmed yet, so late/missing shifts cannot be judged.' };
+  const hasData = !!rt.db.prepare('SELECT 1 FROM intake_records LIMIT 1').get();
+  if (!hasData) return { status: 'refused', reason: 'Nothing has been imported yet.' };
+  const common = { cadence: 'weekly' as const, periodStart: per.start, environment: rt.env, actor: user.upn, ai: rt.app.ai, leases: rt.leases, holder: `desktop:${process.pid}` };
+  let r: any = await publishPeriod(rt.db, rt.site, { ...common, trigger: 'manual' });
+  let name: string, html: string, mode: string, revision: number | null = null, draft = false;
+  if (r.status === 'not_due') {
+    // The week is not finished: produce a clearly labelled PREVIEW, never a published revision.
+    r = await publishPeriod(rt.db, rt.site, { ...common, trigger: 'preview' });
+    html = r.html; mode = r.narrative?.mode ?? 'deterministic'; name = `${r.summaryId}-PREVIEW.pdf`; draft = true;
+  } else {
+    if (r.status === 'refused') return { status: 'refused', reason: r.reason };
+    const pub = rt.db.prepare("SELECT summary_id, revision, html, mode FROM publications WHERE cadence='weekly' AND period_start = ? ORDER BY revision DESC LIMIT 1").get(per.start) as Row | undefined;
+    if (!pub) return { status: r.status, reason: r.reason ?? 'No briefing was produced.' };
+    html = pub.html; mode = pub.mode; revision = pub.revision; name = `${pub.summary_id}-rev${pub.revision}.pdf`;
+  }
+  const saved = await host.saveFile(name, await host.pdfFromHtml(html), [{ name: 'PDF', extensions: ['pdf'] }]);
+  if (saved) rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'export_briefingPdf', 'export', name, JSON.stringify({ mode, draft }));
+  return { status: draft ? 'preview' : r.status, summaryId: r.summaryId, revision, mode, saved, draft, periodStart: per.start };
+});
+/** Deletes all imported records/briefings (not settings). For clearing test submissions. Requires the typed word RESET. */
+def('resetArchive', 'admin', (rt, p, _u, host) => {
+  if (p.confirm !== 'RESET') throw new Error('Type RESET to confirm.');
+  host.resetAndRelaunch(rt);
   return { ok: true };
 });
+def('confirmShiftTimes', 'admin', (rt, p, user) => {
+  const site = structuredClone(rt.site);
+  const cur = site.roster[site.roster.length - 1];
+  const times = p.times as Record<string, { start: string; durationMinutes: number }>;
+  for (const sh of cur.shifts) {
+    const t = times?.[sh.type];
+    if (!t) continue;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.start) || !(t.durationMinutes >= 60 && t.durationMinutes <= 24 * 60)) throw new Error(`Invalid time for ${sh.label}`);
+    sh.start = t.start; sh.durationMinutes = t.durationMinutes;
+  }
+  slotsForServiceRange(site, today(rt), addDays(today(rt), 7));
+  const issues = validateContinuity(slotsForServiceRange(site, today(rt), addDays(today(rt), 27)));
+  if (issues.length && !p.acceptGaps) return { ok: false, issues };
+  cur.exampleTimes = false; cur.version = cur.version.replace(/-EXAMPLE$/, '') + '-CONFIRMED';
+  rt.saveSite({ ...site, configVersion: `cfg-${DateTime.now().toFormat('yyyyLLdd-HHmm')}` }, user.upn);
+  return { ok: true, issues };
+});
 def('demoSeed', 'admin', async (rt) => { if (rt.env !== 'demo') throw new Error('Demo only'); const r = seedDemo(rt); const c = await runCycle(rt, { trigger: 'manual' }); return { ...r, publications: c.publications }; });
-def('switchEnvironment', 'admin', (_rt, p, _u, host) => { host.relaunch(oneOf(p.env, ['demo', 'dsv'] as const)); return { ok: true }; });
 
 export const API_METHODS = Object.keys(M);
 
@@ -282,13 +340,14 @@ export async function signageHtml(url: string, postLabel: string, demo: boolean)
 .band{background:${BRAND.navy};display:flex;justify-content:center;margin:0 -0.5in}.t{font-size:30px;font-weight:800;margin:10px 0 4px}
 .s{font-size:20px;margin:4px 0 14px}img.qr{width:4.4in;height:4.4in;image-rendering:pixelated}.steps{font-size:19px;text-align:left;display:inline-block;margin:10px 0}
 .url{font:600 18px/1.3 Consolas,Menlo,monospace;word-break:break-all;border:2px solid ${BRAND.navy};padding:8px 10px;margin:10px auto;max-width:6.8in}
-.post{font-size:16px;margin-top:8px}.demo{background:#fff3cd;border:3px solid #b58900;font-weight:800;padding:6px;font-size:18px}.f{font-size:12px;color:#444;margin-top:10px}</style></head><body>
+.post{font-size:16px;margin-top:8px}.demo{background:#fff3cd;border:3px solid #b58900;font-weight:800;padding:6px;font-size:18px}.f{font-size:12px;color:#444;margin-top:10px}.urgent{border:4px solid #b00020;color:#b00020;font-weight:800;font-size:22px;padding:10px 14px;margin:14px auto 0;max-width:6.8in}</style></head><body>
 ${demo ? '<div class="demo">SYNTHETIC DEMO SIGN — not for posting at a DSV site</div>' : ''}
 <div class="band">${logoBlock('white', 154)}</div><div class="t">Daily Shift Security Checklist</div><div class="s">Scan at the start of every shift — weekdays and weekends</div>
 <img class="qr" alt="QR code for the guard checklist" src="${qr}">
-<div class="steps"><ol><li>Open your phone camera and scan the code.</li><li>Sign in with your DSV work account.</li><li>Choose <b>Start-of-shift checklist</b>, or add an update / correction later.</li></ol></div>
+<div class="steps"><ol><li>Open your phone camera and scan the code.</li><li>Type your name or employee ID.</li><li>Choose <b>Start-of-shift checklist</b>, or add an update / correction later.</li></ol></div>
 <div class="url">${esc(url)}</div>
 <div class="post">Post: ${esc(postLabel)}</div>
-<div class="f">For an urgent situation, follow the site's existing escalation process immediately. This code contains only the link above.</div>
+<div class="urgent">URGENT ISSUE? Call or radio your supervisor RIGHT NOW. This form is read later by managers and is not an alarm.</div>
+<div class="f">This code contains only the link above.</div>
 </body></html>`;
 }

@@ -1,25 +1,44 @@
 import { useState } from 'react';
 import { api, fmt, fmtDay } from '../api';
+import { ImportFormsButton } from '../components/ImportForms';
 import { Card, Chip, ErrorBox, HtmlFrame, Kpi, RefLink, sevTone, Toast, useLoad } from '../components/ui';
 
 export function Overview() {
   const { data, error, reload } = useLoad(() => api('overview'), []);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [week, setWeek] = useState<string | null>(null);
+  const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
   if (error) return <ErrorBox error={error} />;
   if (!data) return <div className="loading">Loading…</div>;
   const b = data.briefing;
+  const wk = week ?? data.expectedBriefing.periodStart;
+  const makePdf = async () => { setBusy(true); setPdfMsg(null); try { const r = await api('weeklyPdf', { anchor: wk }); setPdfMsg(r.status === 'refused' ? { ok: false, text: r.reason + ' Open Setup → Shift times.' } : r.saved ? { ok: true, text: `Saved ${r.draft ? 'PREVIEW (this week is not finished yet)' : `${r.summaryId} rev ${r.revision}`} — ${r.mode === 'ollama' ? 'local AI wording' : 'template wording'} — to ${r.saved}` } : { ok: false, text: r.reason ?? 'Cancelled' }); reload(); } catch (e) { setPdfMsg({ ok: false, text: (e as Error).message }); } finally { setBusy(false); } };
+
   const cw = data.currentWeek.facts;
-  const h = data.health;
-  const workerTone = h.workerState === 'healthy' ? 'ok' : h.workerState === 'never_run' ? 'muted' : 'bad';
-  const runCycle = async () => { setBusy(true); try { const r = await api('runCycle'); setToast(`Cycle complete: sync ${r.sync.ok ? 'ok' : 'failed'}, ${r.publications.filter((p: any) => p.result === 'published').length} published, ${r.dispatch.delivered} alert(s) delivered.`); reload(); } catch (e) { setToast((e as Error).message); } finally { setBusy(false); } };
+  const runCycle = async () => { setBusy(true); try { const r = await api('runCycle'); setToast(`Cycle complete: ${r.publications.filter((p: any) => p.result === 'published').length} published, ${r.dispatch.delivered} alert(s) delivered.`); reload(); } catch (e) { setToast((e as Error).message); } finally { setBusy(false); } };
   return (
     <div className="page">
       <div className="page-h">
-        <div><h1>Overview</h1><p className="sub">{data.environment === 'demo' ? 'Synthetic demo environment' : 'DSV environment'} · last sync {fmt(h.sync.lastSuccessUtc)} · worker <Chip tone={workerTone}>{h.workerState.replace('_', ' ')}</Chip> · report mode <Chip tone={data.ai.ok ? 'ok' : 'muted'}>{data.ai.ok ? 'local AI + template' : 'deterministic template'}</Chip></p></div>
-        <div className="actions"><button onClick={runCycle} disabled={busy}>{busy ? 'Running…' : 'Sync & run now'}</button></div>
+        <div><h1>Overview</h1><p className="sub">{data.environment === 'demo' ? 'Synthetic demo environment' : 'Live archive'} · summary wording <Chip tone={data.ai.ok ? 'ok' : 'muted'}>{data.ai.ok ? 'local AI (Ollama)' : 'template (Ollama not running)'}</Chip></p></div>
+        <div className="actions"><button className="btn-ghost" onClick={runCycle} disabled={busy}>{busy ? 'Working…' : 'Refresh checks'}</button></div>
       </div>
-      {h.syncStale && <div className="alert alert-bad">Data may be stale: last successful sync {fmt(h.sync.lastSuccessUtc)}. {h.sync.lastError}</div>}
+
+      <Card title="Weekly workflow">
+        <ol className="small" style={{ margin: '0 0 10px 18px' }}>
+          <li>In Microsoft Forms open the checklist form → <b>Responses</b> → <b>Open in Excel</b> (downloads an .xlsx).</li>
+          <li>Click <b>Import Forms Responses</b> and choose that file. Repeat imports are safe.</li>
+          <li>Choose the week and click <b>Create weekly PDF</b>. The PDF can be opened or emailed — no account needed.</li>
+        </ol>
+        <div className="row" style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <ImportFormsButton onDone={reload} />
+          <div><label className="field" style={{ display: 'inline-block', marginRight: 8 }}>Week starting (Monday)<input type="date" value={wk} onChange={(e) => setWeek(e.target.value)} /></label>
+            <button onClick={makePdf} disabled={busy || !data.goLive}>{busy ? 'Working…' : 'Create weekly PDF'}</button>
+            {!data.goLive && <div className="small muted">Import responses first.</div>}
+            {pdfMsg && <div className={`alert small ${pdfMsg.ok ? '' : 'alert-bad'}`} role="status">{pdfMsg.text}</div>}</div>
+        </div>
+        <p className="small" style={{ marginTop: 10 }}><b>Urgent issue?</b> Guards must phone or radio their supervisor directly. This app only sees responses after you import them.</p>
+      </Card>
 
       <div className="grid-2">
         <Card title={<>Urgent alerts <Chip tone={data.urgent.length ? 'urgent' : 'ok'}>{data.urgent.length ? `${data.urgent.length} open` : 'none open'}</Chip></>} actions={<a href="#/exceptions">All exceptions →</a>}>
@@ -47,7 +66,7 @@ export function Overview() {
         {b ? <>
           <p className="muted small">Generated {fmt(b.generatedAtUtc)} · summary {b.mode === 'ollama' ? 'local model' : 'deterministic template'} · next scheduled run for week of {fmtDay(data.expectedBriefing.periodStart)}: {fmt(data.expectedBriefing.scheduledUtc)}</p>
           <HtmlFrame html={b.html} title="Weekly briefing" height={1050} />
-        </> : <p className="muted">No briefing has been published yet. The first one is generated automatically at {fmt(data.expectedBriefing.scheduledUtc)} once intake data exists{data.environment === 'demo' ? ' — or load synthetic data from Setup → Demo.' : '.'}</p>}
+        </> : <p className="muted">No briefing yet. Import the Forms responses, then create the weekly PDF.</p>}
       </Card>
       <Toast msg={toast} onDone={() => setToast(null)} />
     </div>

@@ -1,17 +1,16 @@
-# Packaging. Build each target on its NATIVE OS (CI: macos-14 arm64, windows-latest x64).
+# Packaging. The Mac DMG must be built on macOS; the Windows installer can be built on Linux (Wine) or Windows.
 # Signing/notarization run only when authorized credentials are provided as CI secrets
 # (CSC_LINK/CSC_KEY_PASSWORD, APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID, WIN_CSC_LINK/WIN_CSC_KEY_PASSWORD).
 # Without them the build is an UNSIGNED private development build and is labelled as such.
 appId: com.dsv.securityops.pilot
 productName: DSV Security Operations
-copyright: Internal pilot build (owner to be confirmed by DSV)
+copyright: Internal tool for the DSV Road Brampton security team
 directories:
   output: release
   buildResources: build
 files:
   - dist/main.cjs
   - dist/preload.cjs
-  - dist/worker.cjs
   - dist/renderer/**
   - package.json
   - "!**/*.sqlite*"
@@ -42,10 +41,14 @@ win:
   target:
     - target: nsis
       arch: [x64]
+    - target: portable
+      arch: [x64]
   artifactName: DSV-Security-Operations-Setup-${version}-x64.${ext}
+portable:
+  artifactName: DSV-Security-Operations-Portable-${version}-x64.${ext}
 nsis:
   oneClick: false
-  perMachine: true
+  perMachine: false
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   createDesktopShortcut: true

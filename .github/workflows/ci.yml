@@ -18,8 +18,6 @@ jobs:
         run: node scripts/data-guard.mjs
       - run: npm run typecheck
       - run: npm test
-      - name: M365 kit is up to date with the schema and rules
-        run: npm run kit && git diff --exit-code -- m365/
       - run: npm run build
       - name: Electron E2E (synthetic demo, phone viewport)
         run: |

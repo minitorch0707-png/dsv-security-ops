@@ -1,7 +1,7 @@
 {
   "name": "dsv-security-ops",
   "version": "0.1.0",
-  "description": "DSV Security Operations — shift reporting (internal pilot)",
+  "description": "DSV Security Operations \u2014 shift reporting (internal pilot)",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
@@ -11,7 +11,6 @@
     "start": "npm run build && electron .",
     "worker": "node --disable-warning=ExperimentalWarning dist/worker.cjs",
     "demo:reset": "node --disable-warning=ExperimentalWarning dist/worker.cjs --env demo seed-demo --reset",
-    "kit": "esbuild scripts/generate-m365-kit.ts --bundle --platform=node --format=cjs --outfile=dist/kit.cjs --log-level=warning && node dist/kit.cjs",
     "samples": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs",
     "signage": "esbuild scripts/make-samples.ts --bundle --platform=node --format=cjs --outfile=dist/samples.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/samples.cjs signage",
     "e2e": "npm run build && node test/e2e/desktop.e2e.mjs test-results",
@@ -19,7 +18,9 @@
     "dist:win": "npm run build && electron-builder --win --x64 --publish never",
     "dist:dir": "npm run build && electron-builder --linux --dir --publish never",
     "bench:ollama": "esbuild scripts/benchmark-ollama.ts --bundle --platform=node --format=cjs --outfile=dist/bench-ollama.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/bench-ollama.cjs",
-    "icon": "esbuild scripts/make-icon.ts --bundle --platform=node --format=cjs --outfile=dist/make-icon.cjs --log-level=warning && node dist/make-icon.cjs"
+    "icon": "esbuild scripts/make-icon.ts --bundle --platform=node --format=cjs --outfile=dist/make-icon.cjs --log-level=warning && node dist/make-icon.cjs",
+    "sample:forms": "esbuild scripts/make-forms-sample.ts --bundle --platform=node --format=cjs --outfile=dist/forms-sample.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/forms-sample.cjs",
+    "guide:form": "esbuild scripts/make-form-guide.ts --bundle --platform=node --format=cjs --outfile=dist/form-guide.cjs --log-level=warning && node dist/form-guide.cjs"
   },
   "license": "UNLICENSED",
   "devDependencies": {
@@ -39,7 +40,6 @@
     "vitest": "^3.2.7"
   },
   "dependencies": {
-    "@azure/msal-node": "^7.2.4",
     "luxon": "^3.7.2",
     "qrcode": "^1.5.4"
   },

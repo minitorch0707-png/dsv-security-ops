@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DEFAULT_SITE_CONFIG, type SiteConfig } from '../core/config';
@@ -11,27 +12,13 @@ export const APP_VERSION = '0.1.0';
 
 export type Env = 'demo' | 'dsv';
 
-export type GraphConfig = {
-  tenantId: string; // pinned tenant (GUID) — never "common" in production
-  clientId: string; // public client for the desktop (PKCE)
-  workerClientId?: string; // certificate-backed app for the unattended worker
-  /** Windows: SHA-1 thumbprint of the cert in the certificate store (non-exportable key). macOS PEM mode: SHA-256 thumbprint. */
-  workerCertThumbprint?: string;
-  workerCertStore?: 'LocalMachine' | 'CurrentUser';
-  workerCertPrivateKeyPath?: string; // path in OS-protected storage; never in the repo
-  siteId: string; // SharePoint site id (selected resource grant)
-  intakeListId: string;
-  reportsListId?: string;
-  briefingsLibraryDriveId?: string;
-  workerStatusListId?: string;
-  sharePointWebUrl?: string; // for restricted source links
-};
-
 export type AppConfig = {
   environment: Env;
   ai: AiConfig;
   notifications: { channel: 'demo' | 'flow_webhook' | 'none'; flowWebhookUrl?: string; demoMode: 'ok' | 'fail' | 'timeout'; emailEnabled: false; weeklyPush: boolean };
-  sync: { source: 'demo-local' | 'import-folder' | 'graph'; importFolder?: string; graph?: GraphConfig; intervalMinutes: number };
+  sync: { source: 'demo-local' | 'manual-import'; intervalMinutes: number };
+  /** Microsoft Forms export import. `formLabel` is the stable form id used for de-duplication across exports. */
+  forms: { formLabel: string; exportTimeZone: string };
   intake: { formUrl: string; demoPort: number; lanPreview: boolean; postLabel: string };
   linkBase: string;
 };
@@ -42,13 +29,14 @@ export function defaultAppConfig(env: Env): AppConfig {
     // Local Ollama is ON by default (pilot and production). It only rephrases highlights; any problem falls back to the labelled template.
     ai: { ...DEFAULT_AI_CONFIG, enabled: true },
     notifications: env === 'demo' ? { channel: 'demo', demoMode: 'ok', emailEnabled: false, weeklyPush: false } : { channel: 'none', demoMode: 'ok', emailEnabled: false, weeklyPush: false },
-    sync: env === 'demo' ? { source: 'demo-local', intervalMinutes: 15 } : { source: 'import-folder', intervalMinutes: 15 },
-    intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse (example label)' },
+    sync: env === 'demo' ? { source: 'demo-local', intervalMinutes: 15 } : { source: 'manual-import', intervalMinutes: 15 },
+    forms: { formLabel: 'security-checklist-form', exportTimeZone: 'America/Toronto' },
+    intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse' },
     linkBase: 'dsvops://',
   };
 }
 
-/** Per-environment data directory. Demo and DSV data never share a database. */
+/** Per-environment data directory. Demo and live data never share a database ('dsv' is the live workplace archive). */
 export function dataDir(env: Env): string {
   const override = process.env.DSV_OPS_DATA_DIR;
   const base = override
@@ -69,8 +57,6 @@ export type Runtime = {
   app: AppConfig;
   leases: LeaseStore;
   sink: NotificationSink | null;
-  /** Desktop only: delegated Graph token of the signed-in manager. The worker uses its certificate instead. */
-  graphToken?: () => Promise<string>;
   saveSite(cfg: SiteConfig, actor: string): void;
   saveApp(cfg: AppConfig, actor: string): void;
   close(): void;
@@ -98,4 +84,21 @@ function buildSink(rt: Runtime): NotificationSink | null {
   if (n.channel === 'demo') return new DemoChannelSink(path.join(rt.dir, 'demo-channel.jsonl'), () => rt.app.notifications.demoMode, rt.app.linkBase + 'exception/');
   if (n.channel === 'flow_webhook' && n.flowWebhookUrl) return new FlowWebhookSink(n.flowWebhookUrl, rt.app.linkBase + 'exception/');
   return null;
+}
+
+/**
+ * Wipes every imported record, briefing and audit entry (and the archived export files) but keeps the
+ * settings (form link, shift times, AI options). Used to clear TEST submissions before real use.
+ * The caller must relaunch the app afterwards.
+ */
+export function resetArchive(rt: Runtime): void {
+  const site = rt.site, app = rt.app, file = path.join(rt.dir, 'ops.sqlite');
+  rt.close();
+  for (const f of [file, file + '-wal', file + '-shm']) fs.rmSync(f, { force: true });
+  fs.rmSync(path.join(rt.dir, 'imports'), { recursive: true, force: true });
+  const db = openDb(file);
+  setJson(db, 'settings', 'site_config', site);
+  setJson(db, 'settings', 'app_config', app);
+  db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), 'local', 'archive_reset', 'archive', 'all', '{}');
+  db.close();
 }

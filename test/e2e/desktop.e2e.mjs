@@ -27,6 +27,7 @@ const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, dev
 await phone.goto(intakeUrl);
 await phone.waitForSelector('text=Section A');
 await phone.selectOption('select', 'guard.a@example.test');
+await phone.fill('input[name=guard_name]', 'Demo Guard A (synthetic)');
 await phone.getByLabel('Start-of-shift checklist', { exact: true }).check();
 await phone.fill('input[name=shift_start_date]', '2026-12-01');
 await phone.getByLabel('Weekday afternoon', { exact: true }).check();
@@ -60,6 +61,7 @@ log('receipt:', receipt.replace(/\n/g, ' | '));
 
 // Same guard, a second, different shift
 await phone.getByRole('button', { name: 'Start another entry' }).click();
+await phone.fill('input[name=guard_name]', 'Demo Guard A (synthetic)');
 await phone.getByLabel('Start-of-shift checklist', { exact: true }).check();
 await phone.fill('input[name=shift_start_date]', '2026-12-02');
 await phone.getByLabel('Weekday morning', { exact: true }).check();
@@ -75,7 +77,7 @@ const receipt2 = await phone.locator('.receipt').innerText();
 log('receipt2:', receipt2.replace(/\n/g, ' | '));
 if (!/Status: accepted/.test(receipt) || !/Status: accepted/.test(receipt2)) throw new Error('expected both distinct-shift submissions to be accepted');
 // Network retry of the same submission id is idempotent
-const dup = await phone.evaluate(async () => { const r = await fetch('/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ submissionId: '11111111-2222-4333-8444-555555555555', demoUser: 'guard.b@example.test', answers: { submission_type: 'shift_update', shift_start_date: '2026-12-01', shift_type: 'weekday_afternoon', update_kind: 'routine_patrol', update_text: 'patrol ok', update_attention: 'routine', attestation: 'confirmed' } }) }); const a = await r.json(); const r2 = await fetch('/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ submissionId: '11111111-2222-4333-8444-555555555555', demoUser: 'guard.b@example.test', answers: { submission_type: 'shift_update' } }) }); return [a, await r2.json()]; });
+const dup = await phone.evaluate(async () => { const r = await fetch('/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ submissionId: '11111111-2222-4333-8444-555555555555', demoUser: 'guard.b@example.test', answers: { guard_name: 'Demo Guard B', submission_type: 'shift_update', shift_start_date: '2026-12-01', shift_type: 'weekday_afternoon', update_kind: 'routine_patrol', update_text: 'patrol ok', update_attention: 'routine', attestation: 'confirmed' } }) }); const a = await r.json(); const r2 = await fetch('/api/submit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ submissionId: '11111111-2222-4333-8444-555555555555', demoUser: 'guard.b@example.test', answers: { submission_type: 'shift_update' } }) }); return [a, await r2.json()]; });
 log('retry:', JSON.stringify(dup.map((d) => ({ id: d.receiptId, duplicate: d.duplicate }))));
 if (!dup[1].duplicate || dup[0].receiptId !== dup[1].receiptId) throw new Error('retry was not idempotent');
 
@@ -104,45 +106,60 @@ await win.evaluate(() => (location.hash = '/reports'));
 await win.waitForSelector('text=Audit trace');
 await shot(win, '08-reports');
 await win.evaluate(() => (location.hash = '/setup'));
-await win.waitForSelector('text=Connection status');
+await win.waitForSelector('text=Archive status');
 await win.waitForSelector('text=Local AI (Ollama)');
 await shot(win, '09-setup');
 const alerts = fs.readFileSync(path.join(dataDir, 'environments/demo/demo-channel.jsonl'), 'utf8').trim().split('\n').length;
 log('demo channel alerts delivered:', alerts);
 
-// ---- First run: nothing is available until the person chooses Demo or Connect to DSV
-const launchIso = async (extraArgs, tag) => {
-  const dd = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', `dsv-e2e-${tag}-`));
-  const ud = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', `dsv-ud-${tag}-`));
-  const a = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', `--user-data-dir=${ud}`, ...extraArgs, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env: { ...process.env, DSV_OPS_DATA_DIR: dd }, cwd: process.cwd() });
-  return { a, w: await a.firstWindow() };
-};
+// ---- Live archive (the shipped default): starts empty, no demo data, import → weekly PDF
 {
-  const { a, w } = await launchIso([], 'first');
-  await w.setViewportSize({ width: 1200, height: 800 }).catch(() => {});
-  await w.waitForSelector('text=Welcome to DSV Security Operations');
-  await w.waitForSelector('text=Connect to DSV'); await w.waitForSelector('text=Try the demo');
-  await shot(w, '10-first-run');
-  const blocked = await w.evaluate(() => window.dsv.call('overview').then(() => 'allowed', (e) => e.message));
-  if (!/Choose Demo or Connect to DSV first/.test(blocked)) throw new Error('first run must block reporting calls: ' + blocked);
+  const { execSync } = await import('node:child_process');
+  execSync('npm run sample:forms --silent', { stdio: 'inherit' });
+  const sample = path.resolve('samples/forms-export-SAMPLE.xlsx');
+  const dd = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'dsv-e2e-live-'));
+  const ud = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'dsv-ud-live-'));
+  const a = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', `--user-data-dir=${ud}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env: { ...process.env, DSV_OPS_DATA_DIR: dd }, cwd: process.cwd() });
+  const w = await a.firstWindow();
+  await w.setViewportSize({ width: 1360, height: 940 }).catch(() => {});
+  await w.waitForSelector('text=Weekly workflow');
+  const empty = await w.evaluate(async () => { const o = await window.dsv.call('overview'); const s = await window.dsv.call('setup'); return { env: o.environment, briefing: o.briefing, records: s.counts.records, demoUrl: s.demoIntakeUrl, who: (await window.dsv.call('whoami')).environment }; });
+  if (empty.env !== 'dsv' || empty.briefing || empty.records !== 0 || empty.demoUrl) throw new Error('live archive must start empty with no demo intake: ' + JSON.stringify(empty));
+  if (await w.locator('text=Load synthetic data').count()) throw new Error('demo controls leaked into the live app');
+  await shot(w, '10-live-empty');
+  const first = await w.evaluate((f) => window.dsv.call('importFormsResponses', { file: f }), sample);
+  const again = await w.evaluate((f) => window.dsv.call('importFormsResponses', { file: f }), sample);
+  log('import:', JSON.stringify({ first: [first.rows, first.ingested, first.duplicates, first.errors.length], again: [again.rows, again.ingested, again.duplicates] }));
+  if (first.ingested !== 16 || first.errors.length || again.ingested !== 0 || again.duplicates !== 16) throw new Error('import/dedup failed');
+  if (!fs.readdirSync(path.join(dd, 'environments/dsv/imports')).length) throw new Error('original file not archived');
+  const refused = await w.evaluate(() => window.dsv.call('weeklyPdf', { anchor: '2026-11-30' }));
+  if (refused.status !== 'refused') throw new Error('publishing must be blocked until shift times are confirmed: ' + JSON.stringify(refused));
+  const times = await w.evaluate(async () => { const s = await window.dsv.call('setup'); const r = s.site.roster[s.site.roster.length - 1]; return Object.fromEntries(r.shifts.map((x) => [x.type, { start: x.start, durationMinutes: x.durationMinutes }])); });
+  const conf = await w.evaluate((t) => window.dsv.call('confirmShiftTimes', { times: t }), times);
+  if (!conf.ok) throw new Error('confirm failed ' + JSON.stringify(conf));
+  const run = await w.evaluate(() => window.dsv.call('preview', { cadence: 'weekly', anchor: '2026-11-30' }));
+  log('weekly preview:', JSON.stringify({ status: run.status, summaryId: run.summaryId, mode: run.narrative?.mode }));
+  const pub = { html: run.html };
+  if (!/CCTV|cctv/i.test(pub.html)) throw new Error('flagged issue missing from briefing');
+  if (!/Missing/i.test(pub.html)) throw new Error('missing shifts not shown');
+  const modeLabel = /Deterministic template|Local AI/.exec(pub.html)?.[0];
+  const pdf = await a.evaluate(async ({ BrowserWindow }, html) => { const bw = new BrowserWindow({ show: false, webPreferences: { javascript: false } }); await bw.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html)); const b = await bw.webContents.printToPDF({ pageSize: 'Letter', printBackground: true }); bw.destroy(); return b.toString('base64'); }, pub.html);
+  const pdfBuf = Buffer.from(pdf, 'base64');
+  fs.writeFileSync(path.join(out, 'weekly-briefing-live-e2e.pdf'), pdfBuf);
+  const pages = (pdfBuf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  if (pages !== 1) throw new Error(`briefing PDF must be one page, got ${pages}`);
+  log(`briefing PDF: 1 page, wording label "${modeLabel}", ${pdfBuf.length} bytes`);
+  await w.reload();
+  await w.evaluate(() => (location.hash = '/overview'));
+  await w.waitForSelector('text=This week so far');
+  await w.waitForSelector('text=Create weekly PDF');
+  await w.waitForTimeout(600);
+  await shot(w, '11-live-after-import');
+  await w.evaluate(() => (location.hash = '/setup'));
+  await w.waitForSelector('text=Shift times');
+  await shot(w, '12-live-setup');
   await a.close();
-  log('first-run chooser verified; reporting blocked until a choice is made');
-}
-// ---- DSV environment, not signed in: Connect screen only, every record/export/settings call refused in the main process
-{
-  const { a, w } = await launchIso(['--env=dsv'], 'dsv');
-  await w.setViewportSize({ width: 1200, height: 860 }).catch(() => {});
-  await w.waitForSelector('text=Connect your DSV account');
-  await shot(w, '11-connect-no-profile');
-  const refused = await w.evaluate(async () => { const r = {}; for (const m of ['overview', 'publications', 'search', 'record', 'exceptions', 'outbox', 'audit', 'export', 'saveSettings', 'runCycle', 'setup', 'whoami']) r[m] = await window.dsv.call(m, {}).then(() => 'ALLOWED', (e) => /does not allow/.test(e.message) ? 'refused' : e.message); return r; });
-  const bad = Object.entries(refused).filter(([, v]) => v !== 'refused');
-  if (bad.length) throw new Error('unsigned DSV user reached: ' + JSON.stringify(bad));
-  const connectNoProfile = await w.evaluate(() => window.dsv.call('auth.connect').then(() => 'ok', (e) => e.message));
-  if (!/Import the DSV deployment profile first/.test(connectNoProfile)) throw new Error('connect without profile: ' + connectNoProfile);
-  const st = await w.evaluate(() => window.dsv.call('auth.status'));
-  if (st.status.authorized || st.environment !== 'dsv') throw new Error('unexpected auth status ' + JSON.stringify(st));
-  await a.close();
-  log('unsigned DSV session verified: 12 reporting calls refused, connect blocked without a profile');
+  log('live archive verified: empty start, import, dedup, original file kept, one-page PDF');
 }
 await browser.close();
 await app.close();

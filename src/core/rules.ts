@@ -7,8 +7,7 @@ import type { ExceptionKind, NormalizedSubmission, Severity } from './types';
  * structured choices, never from prose: a note saying "all clear" never suppresses an
  * explicit urgent flag, outage, Issue found, or Not checked.
  *
- * The same rule set is exported into the Power Automate alert condition by
- * scripts/generate-m365-kit.ts, so the cloud alert path and this engine agree.
+ * Alerts are advisory in this standalone app: responses are only seen after import, so guards are told to phone their supervisor.
  */
 export type ExceptionCandidate = {
   /** Deterministic grouping key; an open case with the same key is a continuing issue. */

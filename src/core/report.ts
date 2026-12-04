@@ -168,7 +168,7 @@ export function computeFacts(s: ReportSnapshot): ReportFacts {
   else if (c.incompleteInspections) hl.push({ id: 'H-INCOMPLETE', priority: 3, refs: incompleteInspectionSlots.map((x) => x.canonicalDisplayId ?? x.displayId), text: `${c.incompleteInspections} received report(s) include a check marked Not checked; the inspection is incomplete although the report is counted.` });
   else if (secOpenNonUrgent.length) hl.push({ id: 'H-OPEN', priority: 3, refs: secOpenNonUrgent.map((e) => e.displayId), text: `${secOpenNonUrgent.length} other open issue(s) awaiting follow-up.` });
   else if (counts.resolved) hl.push({ id: 'H-RESOLVED', priority: 3, refs: exceptions.filter((e) => e.status === 'resolved').map((e) => e.displayId), text: `${counts.resolved} issue(s) resolved this period.` });
-  if (s.sync.stale) hl.unshift({ id: 'H-STALE', priority: 0, refs: [], text: `Data may be out of date: last successful sync ${s.sync.lastSuccessUtc ?? 'never'}.` });
+  if (s.sync.stale) hl.unshift({ id: 'H-STALE', priority: 0, refs: [], text: s.sync.lastSuccessUtc ? `Data may be out of date: last successful sync ${s.sync.lastSuccessUtc}.` : 'No responses have been imported yet.' });
 
   const allowedRefs = [...new Set([...s.slots.map((x) => x.displayId), ...s.reports.map((r) => r.displayId), ...s.exceptions.map((e) => e.displayId), ...patterns.map((p) => p.id), ...s.updates.map((u) => u.displayId)])];
   return {

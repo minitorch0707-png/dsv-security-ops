@@ -1,12 +1,12 @@
 import type { CheckStatus, ShiftType, SubmissionType } from './form-schema';
 
-export type Transport = 'demo-web' | 'm365-forms' | 'import-csv' | 'import-json' | 'fixture';
+export type Transport = 'demo-web' | 'm365-forms' | 'import-csv' | 'import-json' | 'forms-export' | 'fixture';
 export type Environment = 'demo' | 'dsv';
 
 /** Where the identity came from. Only `forms_responder` and `graph_directory` are authenticated DSV identities. */
-export type IdentitySource = 'forms_responder' | 'graph_directory' | 'demo_unauthenticated' | 'import_unverified';
+export type IdentitySource = 'forms_responder' | 'graph_directory' | 'demo_unauthenticated' | 'import_unverified' | 'self_reported';
 /** Where the submission time came from. Never a manually entered date, device time, or AI guess. */
-export type TimestampSource = 'forms_submitDate' | 'flow_receipt' | 'demo_server_receipt' | 'import_column';
+export type TimestampSource = 'forms_submitDate' | 'flow_receipt' | 'demo_server_receipt' | 'import_column' | 'forms_completionTime';
 
 /**
  * Transport-neutral envelope. Produced by: the demo intake server, the SharePoint Intake list

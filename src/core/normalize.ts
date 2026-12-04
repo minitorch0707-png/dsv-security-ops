@@ -48,6 +48,8 @@ export function normalizeAnswers(env: IntakeEnvelope): NormalizedSubmission {
   }
   if (env.responder.source === 'demo_unauthenticated') {
     issues.push({ code: 'unauthenticated_identity', severity: 'info', message: 'Synthetic demo submission — identity is not an authenticated DSV account.' });
+  } else if (env.responder.source === 'self_reported') {
+    issues.push({ code: 'unauthenticated_identity', severity: 'info', message: 'Guard name is self-reported (the form allows anyone with the link to respond).' });
   } else if (env.responder.source === 'import_unverified' || !env.responder.upn) {
     issues.push({ code: 'unauthenticated_identity', severity: 'warning', message: 'Responder identity not verified by Microsoft 365 sign-in.' });
   }

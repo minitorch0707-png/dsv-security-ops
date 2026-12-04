@@ -73,9 +73,12 @@ export function buildSnapshot(db: DB, cfg: SiteConfig, cadence: 'weekly' | 'dail
     });
   }
 
-  const sync = getSync(db);
+  // Standalone: data arrives by manual Forms-export import, so "freshness" is the latest import time (never an automatic-sync staleness alarm).
+  const lastImport = (db.prepare("SELECT MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as { m: string | null }).m;
+  const manual = environment === 'dsv' && lastImport !== null;
+  const sync = manual ? { ...getSync(db), source: 'forms-import', lastSuccessUtc: lastImport, watermark: null } : getSync(db);
   const staleMs = cfg.schedule.staleSyncMinutes * 60_000;
-  const stale = environment === 'dsv' ? !sync.lastSuccessUtc || Date.parse(cutoffUtc) - Date.parse(sync.lastSuccessUtc) > staleMs : false;
+  const stale = manual ? false : environment === 'dsv' ? !sync.lastSuccessUtc || Date.parse(cutoffUtc) - Date.parse(sync.lastSuccessUtc) > staleMs : false;
 
   const prior = cadence === 'weekly'
     ? (db.prepare("SELECT summary_id, revision, snapshot_json FROM publications WHERE site_id = ? AND cadence = 'weekly' AND period_start = ? AND state IN ('published','published_stale') ORDER BY revision DESC LIMIT 1").get(cfg.siteId, addDays(periodStart, -7)) as Row | undefined)
