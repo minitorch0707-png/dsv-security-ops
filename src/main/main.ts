@@ -53,6 +53,7 @@ function runBackground() {
     try {
       process.env.DSV_OPS_DATA_DIR ??= app.getPath('userData');
       const rt = openRuntime('dsv');
+      fs.appendFileSync(path.join(rt.dir, 'headless-log.jsonl'), JSON.stringify({ start: new Date().toISOString(), args: process.argv.slice(1), testClock: process.env.DSV_ALLOW_TEST_CLOCK === '1' ? process.env.DSV_TEST_NOW ?? null : null }) + '\n');
       const ts = tokenStore();
       const fromStore = ts.get();
       if (fromStore && !process.env.DSV_RELAY_TOKEN) rt.relayToken = () => fromStore;

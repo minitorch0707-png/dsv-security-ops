@@ -98,7 +98,8 @@ jobs:
           # simulated "now": the Monday after this week's cutoff (clock injection is test-only and refused unless DSV_ALLOW_TEST_CLOCK=1)
           $d = (Get-Date).ToUniversalTime().Date; while ($d.DayOfWeek -ne 'Monday') { $d = $d.AddDays(1) }; $d = $d.AddDays(7).AddHours(20)
           $env:DSV_TEST_NOW = $d.ToString("yyyy-MM-ddTHH:mm:ssZ")
-          $p = Start-Process -FilePath $env:EXE -ArgumentList '--background','--once' -Wait -PassThru
+          $p = Start-Process -FilePath $env:EXE -ArgumentList '--background','--once' -Wait -PassThru -RedirectStandardError scenario2.err.txt -RedirectStandardOutput scenario2.stdout.txt
+          Start-Sleep 5; "stderr:"; Get-Content scenario2.err.txt -ErrorAction SilentlyContinue | Select-Object -First 20
           "exit code: $($p.ExitCode)"
           "--- all headless runs so far ---"; Get-Content "$env:DATA_DIR\headless-log.jsonl" | Tee-Object scenario2.out.txt
           "--- databases found ---"; Get-ChildItem "$env:APPDATA","$env:LOCALAPPDATA" -Recurse -Filter ops.sqlite* -ErrorAction SilentlyContinue | ForEach-Object { "{0}  {1} bytes  {2}" -f $_.FullName, $_.Length, $_.LastWriteTime }
