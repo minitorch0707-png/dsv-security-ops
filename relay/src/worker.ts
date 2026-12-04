@@ -1,8 +1,27 @@
 /** Cloudflare Worker host (free plan is enough). Storage: D1. Desktop apps pair with single-use codes; FEED_TOKEN secret is an optional break-glass key. */
-import { handle, type RelayStore, type StoredSub } from './core';
+import { handle, type MailConfig, type RelayStore, type StoredSub } from './core';
 
 type D1 = { prepare(q: string): { bind(...a: unknown[]): { first<T = any>(): Promise<T | null>; all<T = any>(): Promise<{ results: T[] }>; run(): Promise<{ meta: { last_row_id: number } }> } } };
-export interface Env { DB: D1; FEED_TOKEN?: string; RELAY_LABEL?: string }
+export interface Env { DB: D1; FEED_TOKEN?: string; RELAY_LABEL?: string; RESEND_API_KEY?: string; MAIL_FROM?: string; MAIL_ALLOWED_TO?: string }
+
+/** Briefing emails go out through Resend (resend.com) when RESEND_API_KEY, MAIL_FROM and MAIL_ALLOWED_TO are set as Worker secrets. */
+function resendMail(env: Env): MailConfig | null {
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM || !env.MAIL_ALLOWED_TO) return null;
+  return {
+    from: env.MAIL_FROM,
+    allowedTo: env.MAIL_ALLOWED_TO.split(','),
+    async send(m) {
+      const r = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': m.idempotencyKey },
+        body: JSON.stringify({ from: m.from, to: m.to, subject: m.subject, html: m.html, text: m.text, attachments: m.attachments.map((a) => ({ filename: a.filename, content: a.contentBase64 })) }),
+      });
+      const j = (await r.json().catch(() => ({}))) as { id?: string; message?: string };
+      if (!r.ok) throw new Error(`email provider ${r.status}: ${j.message ?? 'error'}`);
+      return { id: j.id ?? '' };
+    },
+  };
+}
 
 const d1Store = (db: D1): RelayStore => ({
   async insert(s: StoredSub) {
@@ -40,7 +59,7 @@ const d1Store = (db: D1): RelayStore => ({
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const r = await handle({ method: request.method, url: request.url, header: (h) => request.headers.get(h), text: () => request.text(), ip: request.headers.get('cf-connecting-ip') ?? '' }, d1Store(env.DB), { feedToken: env.FEED_TOKEN, relayLabel: env.RELAY_LABEL });
+    const r = await handle({ method: request.method, url: request.url, header: (h) => request.headers.get(h), text: () => request.text(), ip: request.headers.get('cf-connecting-ip') ?? '' }, d1Store(env.DB), { feedToken: env.FEED_TOKEN, relayLabel: env.RELAY_LABEL, mail: resendMail(env) });
     return new Response(r.body, { status: r.status, headers: r.headers });
   },
 };

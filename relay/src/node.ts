@@ -38,7 +38,7 @@ export function startRelay(opts: { port?: number; host?: string; dbFile: string;
   const store = opts.store ?? sqliteStore(opts.dbFile);
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []; let n = 0;
-    for await (const c of req) { n += (c as Buffer).length; if (n > 64 * 1024) { res.writeHead(413); return res.end(); } chunks.push(c as Buffer); }
+    for await (const c of req) { n += (c as Buffer).length; if (n > (req.url?.startsWith("/api/mail") ? 6 * 1024 * 1024 : 64 * 1024)) { res.writeHead(413); return res.end(); } chunks.push(c as Buffer); }
     const body = Buffer.concat(chunks).toString('utf8');
     const r = await handle({ method: req.method ?? 'GET', url: `http://${req.headers.host ?? 'localhost'}${req.url}`, header: (h) => (req.headers[h.toLowerCase()] as string | undefined) ?? null, text: async () => body, ip: req.socket.remoteAddress ?? '' }, store, opts.cfg);
     res.writeHead(r.status, r.headers); res.end(r.body);

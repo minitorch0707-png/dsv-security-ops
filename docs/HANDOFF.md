@@ -35,6 +35,11 @@ Downloads: GitHub → **Releases** (latest `v…-pilot`). Check the file against
 4. Shut down the pilot: in the owner's account run `npm run relay:pair-code -- --config wrangler.pilot.toml --revoke-all` and delete the `dsv-shift-form` Worker and D1 database in the Cloudflare dashboard.
 - Lost/replaced computer: `--revoke-all`, then re-pair the remaining computers.
 
+## Audit folder and email
+
+- **Audit folder:** every form is saved automatically to `Documents/DSV Shift Forms/<year>/<month>/` as a dated PDF plus a JSON file with every answer. Setup → "Audit folder" shows it and can move it (for example to a shared drive).
+- **Email:** Setup → "Email the briefing". Off until turned on, and the form service needs email set up first (a domain + Resend; see `relay/README.md`).
+
 ## Every day
 Nothing. Open the app to look: **Briefing** (Today / Week to date / Final weekly — Needs attention, Coverage, What changed, with a freshness chip and the reason for any empty / failed / pending state), **Issues needing attention**, and **Ask** (questions in your own words, with follow-ups and linked sources). Original submissions are in **Shift records**; connection, QR, shift times, background job and Local AI are in **Setup**.
 

@@ -1,7 +1,7 @@
 /**
  * Relay core: pure request handler used by the Cloudflare Worker and the Node server.
  *   PUBLIC  (QR target):  GET /f (form), GET /form.js|css, GET /schema.json, POST /api/submit, GET /api/health
- *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>
+ *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>, POST /api/mail (briefing emails; only to allow-listed recipients)
  * The submission time is the server's receipt time; guards cannot set it.
  */
 import { ALL_QUESTIONS, QUESTIONS, LEGACY_QUESTIONS, formSectionPath, sectionPath, type Question } from '../../src/core/form-schema';
@@ -19,7 +19,10 @@ export interface RelayStore {
   notePairFailure(ipHash: string, nowIso: string): Promise<void>;
 }
 /** feedToken: optional break-glass key (Worker secret). relayLabel: shown in the app, e.g. "PILOT — owner's test account" or "DSV Brampton — manager-owned". */
-export type RelayConfig = { feedToken?: string; relayLabel?: string; now?: () => Date; maxPerIpPer10Min?: number };
+export type MailMessage = { to: string[]; subject: string; html: string; text: string; attachments: { filename: string; contentBase64: string }[]; idempotencyKey: string };
+/** Outgoing mail (optional). The provider key stays on the relay; the desktop app never holds it. Recipients must be on allowedTo. */
+export type MailConfig = { from: string; allowedTo: string[]; send(m: MailMessage & { from: string }): Promise<{ id: string }> };
+export type RelayConfig = { feedToken?: string; relayLabel?: string; now?: () => Date; maxPerIpPer10Min?: number; mail?: MailConfig | null };
 /** Pairing codes: 10 Crockford base32 characters (shown as XXXXX-XXXXX), single use, short expiry. */
 export const normalizePairCode = (c: string) => c.toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 export type RelayRequest = { method: string; url: string; header(name: string): string | null; text(): Promise<string>; ip: string };
@@ -29,6 +32,7 @@ const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referr
 const json = (status: number, v: unknown, extra: Record<string, string> = {}): RelayResponse => ({ status, headers: { ...SEC, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }, body: JSON.stringify(v) });
 const MAX_BODY = 32 * 1024;
 const MAX_TEXT = 4000;
+const MAX_MAIL = 6 * 1024 * 1024;
 
 export function safeEqual(a: string, b: string): boolean {
   let d = a.length ^ b.length;
@@ -112,12 +116,33 @@ export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayCon
       return json(200, { ok: true, duplicate: r.duplicate, reference: `R-${r.seq}` });
     }
 
-    if (req.method === 'GET' && p === '/api/feed') {
+    const authorized = async () => {
       const auth = req.header('authorization') ?? '';
       const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
       const master = !!cfg.feedToken && cfg.feedToken.length >= 24 && safeEqual(tok, cfg.feedToken);
-      const paired = tok.length >= 24 && (await store.keyValid(await sha256Hex(tok)));
-      if (!master && !paired) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
+      return master || (tok.length >= 24 && (await store.keyValid(await sha256Hex(tok))));
+    };
+
+    if (req.method === 'POST' && p === '/api/mail') {
+      if (!(await authorized())) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
+      if (!cfg.mail) return json(503, { error: 'mail_not_configured', detail: 'Email sending is not set up on the form service yet.' });
+      const raw = await req.text();
+      if (raw.length > MAX_MAIL) return json(413, { error: 'too large' });
+      let m: Partial<MailMessage>;
+      try { m = JSON.parse(raw); } catch { return json(400, { error: 'bad request' }); }
+      const allowed = new Set(cfg.mail.allowedTo.map((x) => x.trim().toLowerCase()).filter(Boolean));
+      const to = Array.isArray(m.to) ? m.to.map((x) => String(x).trim().toLowerCase()) : [];
+      if (!to.length || to.length > 10) return json(400, { error: 'bad recipients' });
+      const blocked = to.filter((x) => !allowed.has(x));
+      if (blocked.length) return json(403, { error: 'recipient_not_allowed', detail: `Not on the form service's allowed list: ${blocked.join(', ')}` });
+      if (typeof m.subject !== 'string' || !m.subject || m.subject.length > 200 || typeof m.html !== 'string' || typeof m.text !== 'string' || typeof m.idempotencyKey !== 'string') return json(400, { error: 'bad request' });
+      const attachments = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 3).map((a) => ({ filename: String(a.filename).replace(/[^\w .()-]/g, '_').slice(0, 100), contentBase64: String(a.contentBase64) }));
+      const r = await cfg.mail.send({ from: cfg.mail.from, to, subject: m.subject, html: m.html, text: m.text, attachments, idempotencyKey: m.idempotencyKey.slice(0, 200) });
+      return json(200, { ok: true, id: r.id });
+    }
+
+    if (req.method === 'GET' && p === '/api/feed') {
+      if (!(await authorized())) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
       const after = Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0);
       const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') ?? 200) || 200));
       const rows = await store.since(after, limit);
@@ -125,6 +150,7 @@ export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayCon
     }
     return { status: 404, headers: SEC, body: 'Not found' };
   } catch (e) {
+    if (p === '/api/mail') return json(502, { error: 'mail_send_failed', detail: String((e as Error).message ?? e).slice(0, 300) });
     return json(500, { error: 'server error' });
   }
 }

@@ -12,6 +12,7 @@ import { latestPublication, publishPeriod, scheduledRunUtc, type PublishResult }
 import { getHeartbeat, getSync, setHeartbeat, setSync, type Heartbeat } from '../store/state';
 import { APP_VERSION, type Runtime } from './runtime';
 import { saveFormFiles, type FormFilesResult } from './formFiles';
+import { emailConfig, queueBriefingEmails, sendQueuedEmails } from './email';
 
 export type SyncOutcome = { ok: boolean; source: string; ingested: number; duplicates: number; errors: string[] };
 
@@ -73,7 +74,7 @@ export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: n
 
 export type CycleReport = {
   startedUtc: string; finishedUtc: string; sync: SyncOutcome; coverage: { created: number; resolved: number }; reminders: number;
-  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult;
+  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult; email?: { queued: number; sent: number; failed: number; skipped: string | null };
 };
 
 /**
@@ -119,6 +120,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
   try { formFiles = await saveFormFiles(rt, { limit: 50 }); } catch (e) { audit(rt.db, now(), 'worker', 'form_files_failed', 'folder', 'forms', { error: (e as Error).message }); }
 
   const publications: CycleReport['publications'] = [];
+  const publishedForEmail: { cadence: 'weekly' | 'daily'; summaryId: string; html: string }[] = [];
   // Go-live: never publish periods before the first week that has any intake (no back-filled empty weeks).
   const live = goLiveDate(rt.db, rt.site);
   const first = live ? weekStartFor(live, rt.site.schedule.weekStartsOn) : null;
@@ -131,13 +133,20 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
       actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now,
     });
     publications.push({ periodStart: p, result: r.status, revision: 'revision' in r ? r.revision : undefined });
-    if (r.status === 'published') await saveFinalFiles(rt, r.summaryId, r.revision, r.html);
+    if (r.status === 'published') { await saveFinalFiles(rt, r.summaryId, r.revision, r.html); publishedForEmail.push({ cadence: 'weekly', summaryId: r.summaryId, html: r.html }); }
   }
-  if (rt.site.schedule.dailyAutoPublish) {
+  if (rt.site.schedule.dailyAutoPublish || (emailConfig(rt).enabled && emailConfig(rt).when === 'daily')) {
     const y = addDays(today, -1);
     const r = await publishPeriod(rt.db, rt.site, { cadence: 'daily', periodStart: y, environment: rt.env, trigger: 'scheduled', actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now });
     publications.push({ periodStart: y, result: r.status, revision: 'revision' in r ? r.revision : undefined });
+    if (r.status === 'published') publishedForEmail.push({ cadence: 'daily', summaryId: r.summaryId, html: r.html });
   }
+  // Briefing emails (off by default: nothing is queued or sent until turned on in Setup).
+  let email: CycleReport['email'];
+  try {
+    const queued = queueBriefingEmails(rt, { now: now(), newForms: sync.ingested, liveRebuilt, published: publishedForEmail });
+    email = { queued, ...(await sendQueuedEmails(rt, { now })) };
+  } catch (e) { audit(rt.db, now(), 'worker', 'email_failed', 'email', 'briefing', { error: (e as Error).message }); }
   const finished = now();
   const hb: Heartbeat = {
     host: os.hostname(), environment: rt.env, atUtc: finished, version: APP_VERSION,
@@ -146,7 +155,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     recovery,
   };
   setHeartbeat(rt.db, hb);
-  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles };
+  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles, email };
 }
 
 export type Health = {

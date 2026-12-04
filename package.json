@@ -1,6 +1,6 @@
 {
   "name": "dsv-security-ops",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "DSV Security Operations — shift reporting (internal pilot)",
   "scripts": {
     "test": "vitest run",

@@ -34,6 +34,25 @@ are rate-limited per IP. Revoke every paired computer with `npm run relay:pair-c
 *Optional legacy:* a master `FEED_TOKEN` secret (`npx wrangler secret put FEED_TOKEN`) is still accepted
 by the feed and can be entered under "Use a feed key instead".
 
+## Briefing emails (optional, off until you set it up)
+
+The desktop app can email each briefing (Setup → "Email the briefing"). The email is sent by this form
+service, never from a personal mailbox, and the app never holds the email password. Sending needs:
+
+1. A domain you control (for example `dsv-security-briefings.com`, about $10/year). Every email provider
+   requires one: a `workers.dev` address cannot send email.
+2. A free [Resend](https://resend.com) account with that domain verified (Resend shows the DNS records to add).
+3. Three Worker secrets (none of them go in git):
+
+```bash
+npx wrangler secret put RESEND_API_KEY --config wrangler.pilot.toml
+npx wrangler secret put MAIL_FROM --config wrangler.pilot.toml        # e.g. DSV Security Operations <briefings@your-domain>
+npx wrangler secret put MAIL_ALLOWED_TO --config wrangler.pilot.toml  # comma-separated; only these addresses can ever receive mail
+```
+
+Then in the app: Setup → "Email the briefing" → enter the recipient → choose when → **Turn email on**.
+Until all of this is done the app sends nothing; the form service answers `mail_not_configured`.
+
 ## Self-hosting without Cloudflare
 
 `npm run relay:node` runs the same handler on Node (SQLite file). Environment: `FEED_TOKEN`, `PORT`, `HOST`, `RELAY_DB`.

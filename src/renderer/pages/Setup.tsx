@@ -114,6 +114,31 @@ function Background({ onToast }: { onToast: (m: string) => void }) {
   );
 }
 
+function EmailCard({ onToast }: { onToast: (m: string) => void }) {
+  const { data, reload } = useLoad(() => api('emailStatus'), []);
+  const [to, setTo] = useState<string | null>(null);
+  const save = async (p: any, msg: string) => { try { await api('saveEmail', p); onToast(msg); reload(); } catch (e) { onToast((e as Error).message); } };
+  if (!data) return <Card title="Email the briefing">Loading…</Card>;
+  const c = data.config;
+  return (
+    <Card title={<>Email the briefing <Chip tone={c.enabled ? 'ok' : 'muted'}>{c.enabled ? 'on' : 'off'}</Chip></>}>
+      <p className="small">Sends the briefing by email automatically. It is sent by the form service, not from anyone's personal mailbox, and the briefing stays available here in the app as well. The form service must have email set up (see the guide); until then nothing can be sent.</p>
+      <label className="small">Send to<br /><input style={{ width: '100%' }} placeholder="name@dsv.com" value={to ?? c.to} onChange={(e) => setTo(e.target.value)} onBlur={() => to !== null && to !== c.to && save({ to }, 'Recipient saved')} /></label>
+      <div className="small" style={{ marginTop: 8 }}>When<br />
+        {Object.entries(data.whenOptions as Record<string, string>).map(([k, label]) => (
+          <label key={k} style={{ display: 'block' }}><input type="radio" name="emailWhen" checked={c.when === k} onChange={() => save({ when: k }, 'Saved')} /> {label}</label>
+        ))}
+      </div>
+      <p style={{ marginTop: 8 }}>{c.enabled
+        ? <button className="btn-ghost" onClick={() => save({ enabled: false }, 'Email turned off')}>Turn email off</button>
+        : <button onClick={() => save({ enabled: true }, 'Email turned on')}>Turn email on</button>}</p>
+      {data.recent.length ? <table className="tbl small"><thead><tr><th>Queued</th><th>Subject</th><th>State</th></tr></thead><tbody>
+        {data.recent.map((r: any) => <tr key={r.notification_key}><td>{fmt(r.created_at_utc)}</td><td>{r.subject}</td><td>{r.state === 'delivered' ? 'sent' : r.state}{r.last_error ? <div className="muted">{r.last_error}</div> : null}</td></tr>)}
+      </tbody></table> : <p className="small muted">No emails yet.</p>}
+    </Card>
+  );
+}
+
 const WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function Setup() {
@@ -150,6 +175,7 @@ export function Setup() {
           <p className="mono small">{s.outputFolder ?? '—'}</p>
           <button className="btn-ghost" onClick={() => api('chooseOutputFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openOutputFolder').catch((e) => setToast(e.message))}>Open folder</button>
         </Card>
+        <EmailCard onToast={setToast} />
         <Card title="Audit folder: every form submitted">
           <p className="small">Every form a guard submits is saved here automatically as a dated PDF and a JSON file with all of its answers, sorted by year and month. For an audit, open or copy this folder. Nothing is ever deleted; a corrected form is saved next to the original.</p>
           <p className="mono small">{s.formsFolder ?? '—'}</p>

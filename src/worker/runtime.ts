@@ -12,6 +12,8 @@ export const APP_VERSION = '0.1.0';
 
 export type Env = 'demo' | 'dsv';
 
+import { DEFAULT_EMAIL, type EmailConfig } from './email';
+
 export type AppConfig = {
   environment: Env;
   ai: AiConfig;
@@ -25,6 +27,8 @@ export type AppConfig = {
   /** Final weekly briefings (HTML + PDF) are copied here automatically at the cutoff. Empty = <Documents>/DSV Weekly Briefings. */
   output: { folder: string; formsFolder?: string };
   linkBase: string;
+  /** Briefing emails through the form service. Off by default; see worker/email.ts. */
+  email?: EmailConfig;
 };
 
 export function defaultAppConfig(env: Env): AppConfig {
@@ -38,6 +42,7 @@ export function defaultAppConfig(env: Env): AppConfig {
     forms: { formLabel: 'security-checklist-form', exportTimeZone: 'America/Toronto' },
     intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse' },
     output: { folder: '' },
+    email: { ...DEFAULT_EMAIL },
     linkBase: 'dsvops://',
   };
 }
