@@ -1,13 +1,87 @@
-import { app, BrowserWindow, dialog, ipcMain, session, shell, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session, shell, Menu } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { callApi, type HostServices, type User } from './api';
 import { openRuntime, resetArchive, type Env, PRODUCT_NAME, type Runtime } from '../worker/runtime';
 import { runCycle } from '../worker/jobs';
-import { startDemoIntake, type DemoIntake } from '../adapters/demo-intake/server';
+import { backgroundService } from './background';
+import { checkBaseUrl, normalizeBaseUrl } from '../adapters/relay/feed';
 
-bootDesktop();
+const BACKGROUND = process.argv.includes('--background');
+if (BACKGROUND) runBackground(); else bootDesktop();
+
+/** Secure feed-key storage: encrypted with the OS (DPAPI / Keychain) and kept outside the database. */
+function tokenStore() {
+  const file = () => path.join(process.env.DSV_OPS_DATA_DIR ?? app.getPath('userData'), 'relay.key');
+  return {
+    get(): string | null {
+      try { const b = fs.readFileSync(file()); return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : null; } catch { return null; }
+    },
+    set(t: string | null) {
+      if (t === null) { fs.rmSync(file(), { force: true }); return; }
+      if (!safeStorage.isEncryptionAvailable()) throw new Error('This computer has no secure storage available, so the feed key was not saved.');
+      fs.mkdirSync(path.dirname(file()), { recursive: true });
+      fs.writeFileSync(file(), safeStorage.encryptString(t), { mode: 0o600 });
+    },
+  };
+}
+
+async function pdfFromHtml(html: string): Promise<Buffer> {
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    return await w.webContents.printToPDF({ pageSize: 'Letter', printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
+  } finally { w.destroy(); }
+}
+
+/**
+ * Headless mode (no window): `--background --once` runs one sync + briefing cycle and exits (used by the OS scheduler).
+ * Admin switches for IT / automation: `--configure-relay=<url>`, `--confirm-shift-times`, `--install-background`,
+ * `--remove-background`, `--background-status`. Exit code 0 only if everything requested succeeded.
+ * `DSV_ALLOW_TEST_CLOCK=1` + `DSV_TEST_NOW=<ISO>` lets automated tests simulate a later time (never set in production).
+ */
+function runBackground() {
+  app.setName(PRODUCT_NAME);
+  if (process.platform === 'darwin') app.dock?.hide();
+  // Own Chromium session dir so a headless run never collides with the open window; the database (WAL) is shared safely.
+  app.setPath('sessionData', fs.mkdtempSync(path.join(os.tmpdir(), 'dsv-bg-')));
+  const flag = (n: string) => process.argv.find((a) => a === n || a.startsWith(n + '='))?.split('=').slice(1).join('=');
+  app.whenReady().then(async () => {
+    let code = 0;
+    try {
+      process.env.DSV_OPS_DATA_DIR ??= app.getPath('userData');
+      const rt = openRuntime('dsv');
+      const ts = tokenStore();
+      const fromStore = ts.get();
+      if (fromStore && !process.env.DSV_RELAY_TOKEN) rt.relayToken = () => fromStore;
+      rt.pdf = pdfFromHtml;
+      const bg = backgroundService(process.execPath);
+      const url = flag('--configure-relay');
+      if (url) { const a = structuredClone(rt.app); a.relay.baseUrl = checkBaseUrl(normalizeBaseUrl(url)); a.sync.source = 'relay'; rt.saveApp(a, 'cli'); console.log(JSON.stringify({ configured: a.relay.baseUrl })); }
+      if (process.argv.includes('--confirm-shift-times')) {
+        const site = structuredClone(rt.site); const cur = site.roster[site.roster.length - 1];
+        cur.exampleTimes = false; cur.version = cur.version.replace(/-EXAMPLE$/, '') + '-CONFIRMED'; rt.saveSite(site, 'cli'); console.log(JSON.stringify({ shiftTimesConfirmed: true }));
+      }
+      if (process.argv.includes('--install-background')) console.log(JSON.stringify(await bg.install()));
+      if (process.argv.includes('--remove-background')) console.log(JSON.stringify(await bg.remove()));
+      if (process.argv.includes('--background-status')) console.log(JSON.stringify(await bg.status()));
+      if (process.argv.includes('--once')) {
+        const testNow = process.env.DSV_ALLOW_TEST_CLOCK === '1' && process.env.DSV_TEST_NOW ? process.env.DSV_TEST_NOW : null;
+        const r = await runCycle(rt, { holder: `background:${process.pid}`, ...(testNow ? { now: () => testNow } : {}) });
+        const count = (sql: string) => Number((rt.db.prepare(sql).get() as { c: number }).c);
+        const briefDir = path.join(rt.dir, 'briefings');
+        const summary = { atUtc: new Date().toISOString(), pid: process.pid, windowOpen: false, sync: r.sync, publications: r.publications, liveRebuilt: r.liveRebuilt, recovery: r.recovery,
+          records: count('SELECT COUNT(*) c FROM intake_records'), publicationsStored: count('SELECT COUNT(*) c FROM publications'), savedFiles: fs.existsSync(briefDir) ? fs.readdirSync(briefDir) : [] };
+        fs.writeFileSync(path.join(rt.dir, 'last-background-run.json'), JSON.stringify(summary, null, 2));
+        console.log(JSON.stringify({ background: true, ...summary }));
+        if (!r.sync.ok) code = 2;
+      }
+      rt.close();
+    } catch (e) { console.error('background run failed:', (e as Error).message); code = 1; }
+    app.exit(code);
+  });
+}
 
 /** 'dsv' is the live workplace archive (starts empty). 'demo' exists only for developers/tests via --env=demo and is never reachable from the app UI. */
 function activeEnv(): Env {
@@ -23,7 +97,6 @@ function bootDesktop() {
 
   let win: BrowserWindow | null = null;
   let rt: Runtime;
-  let intake: DemoIntake | null = null;
   let timer: NodeJS.Timeout | null = null;
 
   const routeFromDeepLink = (url: string) => {
@@ -46,13 +119,15 @@ function bootDesktop() {
     session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'self' data: blob:; object-src 'none'; base-uri 'none'"] } }));
     session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
 
-    if (env === 'demo') {
-      try { intake = await startDemoIntake(rt, { lan: rt.app.intake.lanPreview }); } catch (e) { console.error('Demo intake could not start:', (e as Error).message); }
-    }
+    const ts = tokenStore();
+    const stored = ts.get();
+    rt.relayToken = () => process.env.DSV_RELAY_TOKEN || ts.get();
+    rt.pdf = pdfFromHtml;
+    void stored;
 
     const localUser: User = env === 'demo'
       ? { upn: 'demo.manager@example.test', name: 'Demo manager (local operator)', roles: ['viewer', 'manager', 'admin'], source: 'demo_local_operator' }
-      : { upn: `local:${os.userInfo().username}`, name: `${os.userInfo().username} (this Mac)`, roles: ['viewer', 'manager', 'admin'], source: 'local_operator' };
+      : { upn: `local:${os.userInfo().username}`, name: `${os.userInfo().username} (this computer)`, roles: ['viewer', 'manager', 'admin'], source: 'local_operator' };
     const currentUser = (): User => localUser;
 
     const host: HostServices = {
@@ -62,17 +137,14 @@ function bootDesktop() {
         fs.writeFileSync(r.filePath, content, { mode: 0o600 });
         return r.filePath;
       },
-      async pdfFromHtml(html) {
-        const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false } });
-        try {
-          await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-          return await w.webContents.printToPDF({ pageSize: 'Letter', printBackground: true, margins: { top: 0, bottom: 0, left: 0, right: 0 } });
-        } finally { w.destroy(); }
-      },
+      pdfFromHtml,
       async pickFile(filters) { const r = await dialog.showOpenDialog(win!, { properties: ['openFile'], filters }); return r.canceled ? null : r.filePaths[0]; },
       async openExternal(url) { await shell.openExternal(url); },
       resetAndRelaunch(r) { resetArchive(r); app.relaunch(); app.exit(0); },
-      demoIntakeUrl: () => intake?.url ?? null,
+      setRelayToken: (t) => ts.set(t),
+      hasRelayToken: () => !!ts.get(),
+      copyText: (t) => clipboard.writeText(t),
+      background: backgroundService(process.execPath),
     };
 
     ipcMain.handle('dsv:api', async (e, method, params) => {
@@ -80,9 +152,7 @@ function bootDesktop() {
       const url = e.senderFrame?.url ?? '';
       if (!url.startsWith('file://') || e.senderFrame !== e.sender.mainFrame) throw new Error('Rejected caller');
       try {
-        const r = await callApi(rt, currentUser(), host, method, params);
-        if (method === 'overview' && r && typeof r === 'object') (r as any).demoIntakeUrl = intake?.url ?? null;
-        return r;
+        return await callApi(rt, currentUser(), host, method, params);
       } catch (err) {
         throw new Error((err as Error).message.slice(0, 500));
       }
@@ -114,7 +184,6 @@ function bootDesktop() {
 
   app.on('window-all-closed', async () => {
     if (timer) clearInterval(timer);
-    await intake?.close();
     rt?.close();
     app.quit();
   });

@@ -15,7 +15,12 @@ import { BRAND, logoBlock } from '../core/brand';
 import { acceptReport, applyCorrection, exceptionAction, resolveCollision, ingest, idempotencyKeyFor } from '../store/pipeline';
 import { goLiveDate, snapshotAndFacts, toSnapReport } from '../store/snapshot';
 import { publishPeriod, scheduledRunUtc } from '../store/publish';
-import { auditScopeCsv, exceptionsCsv, recordDetail, recordPrintHtml } from '../store/exports';
+import { archiveJson, auditScopeCsv, exceptionsCsv, recordDetail, recordPrintHtml } from '../store/exports';
+import { askReports } from '../core/chat';
+import { checkBaseUrl, normalizeBaseUrl, testRelay } from '../adapters/relay/feed';
+import { getLive } from '../store/live';
+import { getJson, setJson } from '../store/state';
+import { APP_VERSION } from '../worker/runtime';
 import { reconcileNotification } from '../adapters/notify/outbox';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -41,7 +46,12 @@ export type HostServices = {
   pickFile(filters: { name: string; extensions: string[] }[]): Promise<string | null>;
   openExternal(url: string): Promise<void>;
   resetAndRelaunch(rt: Runtime): void;
-  demoIntakeUrl(): string | null;
+  /** Feed key lives in the OS encrypted store (Electron safeStorage). Never returned to the renderer. */
+  setRelayToken(token: string | null): void;
+  hasRelayToken(): boolean;
+  copyText(text: string): void;
+  /** Background job (scheduler) install state; null where unsupported. */
+  background?: { status(): Promise<{ installed: boolean; detail: string; supported: boolean }>; install(): Promise<{ installed: boolean; detail: string }>; remove(): Promise<{ installed: boolean; detail: string }> };
 };
 
 type Handler = (rt: Runtime, p: any, user: User, host: HostServices) => unknown;
@@ -56,11 +66,15 @@ export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollam
   return diagnoseAi(h, rt.app.ai, installed, last);
 }
 
+const slim = (l: ReturnType<typeof getLive>) => (l ? { kind: l.kind, periodStart: l.periodStart, generatedAtUtc: l.generatedAtUtc, mode: l.mode, fallbackReason: l.fallbackReason, recordCount: l.recordCount, html: l.html } : null);
+const formUrlOf = (rt: Runtime) => (rt.app.relay.baseUrl ? `${normalizeBaseUrl(rt.app.relay.baseUrl)}/f` : rt.app.intake.formUrl || '');
+const relayInfo = (rt: Runtime, host: HostServices) => ({ baseUrl: rt.app.relay.baseUrl, hasToken: host.hasRelayToken() || !!rt.relayToken(), formUrl: formUrlOf(rt) || null, configured: !!rt.app.relay.baseUrl });
+const finalFiles = (rt: Runtime) => rt.db.prepare("SELECT at_utc, entity_id AS summary_id, details_json FROM audit_events WHERE action = 'briefing_files_saved' ORDER BY id DESC LIMIT 5").all().map((r: any) => ({ at: r.at_utc, summaryId: r.summary_id, ...JSON.parse(r.details_json) }));
 const today = (rt: Runtime) => DateTime.now().setZone(rt.site.timeZone).toISODate()!;
 
 def('whoami', 'viewer', (rt, _p, user) => ({ user, environment: rt.env, site: { id: rt.site.siteId, name: rt.site.displayName, zone: rt.site.timeZone }, formSchemaVersion: FORM_SCHEMA_VERSION, checks: CHECKS.map((c) => ({ key: c.key, label: c.label })), shiftTypes: SHIFT_TYPES }));
 
-def('overview', 'viewer', async (rt) => {
+def('overview', 'viewer', async (rt, _p, _u, host) => {
   const t = today(rt);
   const curWeek = weekStartFor(t, rt.site.schedule.weekStartsOn);
   const lastWeek = addDays(curWeek, -7);
@@ -74,7 +88,13 @@ def('overview', 'viewer', async (rt) => {
     expectedBriefing: (() => { const due = scheduledRunUtc(rt.site, lastWeek); const p = new Date().toISOString() < due ? lastWeek : curWeek; return { periodStart: p, scheduledUtc: scheduledRunUtc(rt.site, p) }; })(),
     goLive: goLiveDate(rt.db, rt.site),
     currentWeek: { periodStart: curWeek, facts: live.facts },
-    urgent, reviewCount: review, formUrl: rt.app.intake.formUrl || null, demoIntakeUrl: null,
+    urgent, reviewCount: review, formUrl: formUrlOf(rt) || null,
+    relay: relayInfo(rt, host), live: { daily: slim(getLive(rt.db, 'daily')), weekToDate: slim(getLive(rt.db, 'weekToDate')) },
+    records: Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c),
+    lastRecord: ((rt.db.prepare('SELECT MAX(received_at_utc) m FROM intake_records').get() as Row).m as string | null) ?? null,
+    sources: rt.db.prepare('SELECT transport, COUNT(*) c FROM intake_records GROUP BY transport').all(),
+    aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
+    finals: finalFiles(rt),
   };
 });
 
@@ -176,12 +196,12 @@ def('audit', 'manager', (rt, p) => rt.db.prepare('SELECT * FROM audit_events ORD
 
 def('setup', 'viewer', async (rt, _p, _u, host) => {
   const t = today(rt);
-  const formUrl = rt.app.intake.formUrl || host.demoIntakeUrl() || '';
+  const formUrl = formUrlOf(rt);
   return {
     environment: rt.env, dataDir: rt.dir, app: rt.app,
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
     counts: (() => { const c = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c); const im = rt.db.prepare("SELECT COUNT(*) c, MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as Row; return { records: c, imports: Number(im.c), lastImportUtc: im.m ?? null }; })(),
-    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, demoIntakeUrl: host.demoIntakeUrl(),
+    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
   };
@@ -200,7 +220,9 @@ def('aiTest', 'manager', async (rt, _p, user) => {
   const t0 = Date.now();
   const per = periodFor(rt.site, 'weekly', today(rt));
   const r: any = await publishPeriod(rt.db, rt.site, { cadence: 'weekly', periodStart: per.start, environment: rt.env, trigger: 'preview', actor: user.upn, ai: rt.app.ai, leases: rt.leases, holder: `desktop:${process.pid}` });
-  return { mode: r.narrative?.mode ?? 'deterministic', fallbackReason: r.narrative?.fallbackReason ?? null, model: r.narrative?.model ?? null, millis: Date.now() - t0 };
+  const res = { atUtc: new Date().toISOString(), mode: r.narrative?.mode ?? 'deterministic', fallbackReason: r.narrative?.fallbackReason ?? null, model: r.narrative?.model ?? null, millis: Date.now() - t0, hadRecords: r.status !== 'refused' };
+  setJson(rt.db, 'worker_state', 'ai_test', res);
+  return res;
 });
 def('saveSettings', 'admin', (rt, p, user) => {
   const a = structuredClone(rt.app);
@@ -225,6 +247,39 @@ def('saveSite', 'admin', (rt, p, user) => {
   return { ok: true, continuity: validateContinuity(slotsForServiceRange(s, today(rt), addDays(today(rt), 27))) };
 });
 
+def('relaySave', 'admin', (rt, p, user, host) => {
+  const base = str(p.baseUrl ?? '', 300).trim();
+  const a = structuredClone(rt.app);
+  a.relay.baseUrl = base ? checkBaseUrl(normalizeBaseUrl(base)) : '';
+  a.sync.source = 'relay';
+  rt.saveApp(a, user.upn);
+  if (typeof p.token === 'string' && p.token.trim()) {
+    const t = p.token.trim();
+    if (t.length < 24) throw new Error('The feed key is too short (use at least 24 characters).');
+    host.setRelayToken(t);
+    rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'relay_key_saved', 'settings', 'relay', '{}');
+  }
+  return relayInfo(rt, host);
+});
+def('relayTest', 'admin', async (rt, p, _u, host) => {
+  const base = str(p.baseUrl ?? rt.app.relay.baseUrl, 300);
+  const token = typeof p.token === 'string' && p.token.trim() ? p.token.trim() : rt.relayToken();
+  return testRelay({ baseUrl: normalizeBaseUrl(base), token });
+});
+def('openForm', 'viewer', async (rt, _p, _u, host) => { const u = formUrlOf(rt); if (!u) throw new Error('Set up the hosted form first.'); await host.openExternal(u); return { ok: true }; });
+def('qr', 'viewer', async (rt) => { const u = formUrlOf(rt); return { url: u || null, qr: u ? await QRCode.toDataURL(u, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null }; });
+def('copyText', 'viewer', (_rt, p, _u, host) => { host.copyText(str(p.text, 2000)); return { ok: true }; });
+def('liveBriefing', 'viewer', (rt, p) => { const l = getLive(rt.db, oneOf(p.kind, ['daily', 'weekToDate'] as const)); if (!l) throw new Error('No live briefing yet — it appears after the first submission arrives.'); return l; });
+def('ask', 'viewer', async (rt, p) => askReports(rt.db, { question: str(p.question, 500), timeZone: rt.site.timeZone, ai: rt.app.ai }));
+def('exportArchive', 'manager', async (rt, _p, user, host) => {
+  const at = new Date().toISOString();
+  const saved = await host.saveFile(`DSV-${rt.site.siteId}-archive-${at.slice(0, 10)}.json`, archiveJson(rt.db, { site: rt.site.siteId, app: APP_VERSION, exportedAtUtc: at }), [{ name: 'JSON archive', extensions: ['json'] }]);
+  if (saved) rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(at, user.upn, 'export_archive', 'export', saved.split(/[\\/]/).pop()!, '{}');
+  return { saved };
+});
+def('backgroundStatus', 'viewer', async (_rt, _p, _u, host) => (host.background ? host.background.status() : { installed: false, supported: false, detail: 'Not available in this build.' }));
+def('backgroundInstall', 'admin', async (_rt, _p, _u, host) => { if (!host.background) throw new Error('Not available in this build.'); return host.background.install(); });
+def('backgroundRemove', 'admin', async (_rt, _p, _u, host) => { if (!host.background) throw new Error('Not available in this build.'); return host.background.remove(); });
 def('export', 'manager', async (rt, p, user, host) => {
   const kind = oneOf(p.kind, ['audit', 'exceptions', 'briefingPdf', 'briefingHtml', 'recordPdf'] as const);
   let res: string | null = null;
@@ -240,8 +295,8 @@ def('export', 'manager', async (rt, p, user, host) => {
   return { saved: res };
 });
 def('signagePdf', 'admin', async (rt, _p, _u, host) => {
-  const url = rt.app.intake.formUrl || host.demoIntakeUrl();
-  if (!url) throw new Error('Set the form link first');
+  const url = formUrlOf(rt);
+  if (!url) throw new Error('Set up the hosted form first (Setup → Hosted form).');
   const html = await signageHtml(url, rt.app.intake.postLabel, rt.env === 'demo');
   return { saved: await host.saveFile(`DSV-${rt.site.siteId}-guard-QR-sign.pdf`, await host.pdfFromHtml(html), [{ name: 'PDF', extensions: ['pdf'] }]) };
 });

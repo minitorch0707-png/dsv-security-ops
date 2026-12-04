@@ -56,7 +56,7 @@ function App() {
   return (
     <div className="shell">
       <aside className="side" aria-label="Main navigation">
-        <div className="brand"><BrandMark width={104} /><div className="product">Security Operations</div><div className="pilot">Standalone · this Mac</div></div>
+        <div className="brand"><BrandMark width={104} /><div className="product">Security Operations</div><div className="pilot">Standalone · this computer</div></div>
         <nav>{NAV.map(([href, label]) => <a key={href} href={`#${href}`} className={activeTop === href.slice(1) ? 'active' : ''} aria-current={activeTop === href.slice(1) ? 'page' : undefined}>{label}</a>)}</nav>
         <div className="side-foot">
           {who && <>

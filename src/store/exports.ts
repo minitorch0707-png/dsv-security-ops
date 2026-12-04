@@ -74,3 +74,22 @@ ${n.checkNotes ? `<h3>Notes (verbatim)</h3><div class="pre">${esc(n.checkNotes)}
 ${d.parent ? `<div>Parent: ${esc(d.parent.display_id)}</div>` : ''}${d.children.length ? `<div>Linked entries: ${d.children.map((c) => esc(c.display_id)).join(', ')}</div>` : ''}
 <p style="font-size:9px;color:#555">Printed ${esc(fmtLocal(new Date().toISOString(), z, 'yyyy-MM-dd HH:mm'))}. Internal — DSV restricted.</p></body></html>`;
 }
+
+/** Complete local record as one JSON document: every original submission (verbatim), normalized reports, all revisions/corrections, exceptions, briefings and the audit trail. Contains no credentials (none are stored in the database). */
+export function archiveJson(db: DB, meta: { site: string; app: string; exportedAtUtc: string }): string {
+  const all = (sql: string) => db.prepare(sql).all() as Row[];
+  const parse = (s: string | null) => { if (s == null) return null; try { return JSON.parse(s); } catch { return s; } };
+  const doc = {
+    format: 'dsv-shift-archive/1', exportedAtUtc: meta.exportedAtUtc, site: meta.site, app: meta.app,
+    counts: {} as Record<string, number>,
+    originalSubmissions: all('SELECT * FROM intake_records ORDER BY submitted_at_utc, id').map((r) => ({ ...r, answers: parse(r.answers_json), raw: parse(r.raw_json), validation_issues: parse(r.validation_issues_json), answers_json: undefined, raw_json: undefined, validation_issues_json: undefined })),
+    reports: all('SELECT * FROM shift_reports ORDER BY submitted_at_utc, display_id').map((r) => ({ ...r, normalized: parse(r.normalized_json), normalized_json: undefined })),
+    revisionsAndCorrections: all('SELECT * FROM report_revisions ORDER BY report_id, revision').map((r) => ({ ...r, normalized: parse(r.normalized_json), normalized_json: undefined })),
+    exceptions: all('SELECT * FROM exceptions ORDER BY first_seen_utc'),
+    exceptionEvents: all('SELECT * FROM exception_events ORDER BY rowid'),
+    briefings: all('SELECT id, summary_id, cadence, period_start, period_end, revision, generated_at_utc, data_cutoff_utc, state, trigger, mode, input_hash, facts_json, narrative_json, html FROM publications ORDER BY period_start, revision').map((r) => ({ ...r, facts: parse(r.facts_json), narrative: parse(r.narrative_json), facts_json: undefined, narrative_json: undefined })),
+    audit: all('SELECT * FROM audit_events ORDER BY id').map((r) => ({ ...r, details: parse(r.details_json), details_json: undefined })),
+  };
+  doc.counts = { originalSubmissions: doc.originalSubmissions.length, reports: doc.reports.length, revisionsAndCorrections: doc.revisionsAndCorrections.length, exceptions: doc.exceptions.length, briefings: doc.briefings.length, audit: doc.audit.length };
+  return JSON.stringify(doc, null, 2);
+}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, fmt } from '../api';
 import { Card, Chip, ErrorBox, SHIFT_LABEL, Toast, useLoad } from '../components/ui';
 import { ImportFormsButton } from '../components/ImportForms';
+import { FormQr } from '../components/FormQr';
 
 function AiCard({ s, save, onToast, reload }: { s: any; save: (p: any, m?: string) => Promise<void>; onToast: (m: string) => void; reload: () => void }) {
   const d = s.aiDiag;
@@ -49,6 +50,47 @@ function ShiftTimes({ s, onToast, reload }: { s: any; onToast: (m: string) => vo
   );
 }
 
+function HostedForm({ s, onToast, reload }: { s: any; onToast: (m: string) => void; reload: () => void }) {
+  const [url, setUrl] = useState<string>(s.relay.baseUrl);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState<{ step: string; ok: boolean; detail: string }[] | null>(null);
+  const [saved, setSaved] = useState(s.relay.configured && s.relay.hasToken);
+  const save = async () => {
+    setBusy(true); setSteps(null);
+    try {
+      const t = await api('relayTest', { baseUrl: url, token: key || undefined });
+      setSteps(t.steps);
+      if (!t.ok) { onToast('The connection test failed — nothing was saved. See the steps below.'); return; }
+      await api('relaySave', { baseUrl: url, token: key || undefined });
+      setKey(''); setSaved(true); onToast('Connected. The QR is ready below.'); reload();
+    } catch (e) { onToast((e as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <Card title={<>Hosted form <Chip tone={saved ? 'ok' : 'warn'}>{saved ? 'connected' : 'not set up'}</Chip></>}>
+      <p className="small muted">The phone form and its private response feed run on your own free Cloudflare account (deploy steps: <code>relay/README.md</code>). Paste the form address and the feed key you created. The key is stored encrypted by this computer's operating system and is never shown again.</p>
+      <label className="field">Form address (the Worker URL)<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://dsv-shift-form.your-name.workers.dev" /></label>
+      <label className="field">Feed key {s.relay.hasToken ? <span className="muted">(saved — leave empty to keep it)</span> : null}<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.relay.hasToken ? '••••••••••••••••' : 'paste the key'} /></label>
+      <button onClick={save} disabled={busy || !url.trim() || (!key && !s.relay.hasToken)}>{busy ? 'Testing…' : 'Test connection and save'}</button>
+      {steps && <ul className="small" style={{ marginTop: 8 }}>{steps.map((x, i) => <li key={i}><Chip tone={x.ok ? 'ok' : 'bad'}>{x.ok ? 'ok' : 'failed'}</Chip> {x.step} — {x.detail}</li>)}</ul>}
+      {saved && <div style={{ marginTop: 12 }}><FormQr refreshKey={s.relay.baseUrl + String(saved)} /></div>}
+    </Card>
+  );
+}
+
+function Background({ onToast }: { onToast: (m: string) => void }) {
+  const { data, reload } = useLoad(() => api('backgroundStatus'), []);
+  const [busy, setBusy] = useState(false);
+  const go = async (m: 'backgroundInstall' | 'backgroundRemove') => { setBusy(true); try { const r = await api(m); onToast(r.detail); reload(); } catch (e) { onToast((e as Error).message); } finally { setBusy(false); } };
+  return (
+    <Card title={<>Background job <Chip tone={data?.installed ? 'ok' : 'warn'}>{data?.installed ? 'installed' : 'not installed'}</Chip></>}>
+      <p className="small">With the background job installed, responses are collected and briefings are produced every 5 minutes <b>even when this window is closed</b>, and anything missed while the computer was off is caught up the next time it runs. It runs as you, only while you are logged on; it needs no administrator rights.</p>
+      <p className="small muted">{data?.detail ?? 'Checking…'}</p>
+      <button disabled={busy || data?.supported === false} onClick={() => go('backgroundInstall')}>{data?.installed ? 'Reinstall' : 'Install background job'}</button> {data?.installed && <button className="btn-ghost" disabled={busy} onClick={() => go('backgroundRemove')}>Remove</button>}
+    </Card>
+  );
+}
+
 const WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function Setup() {
@@ -66,25 +108,19 @@ export function Setup() {
       <div className="page-h"><div><h1>Setup &amp; health</h1><p className="sub">Environment <b>{s.environment === 'demo' ? 'DEMO (synthetic)' : 'DSV'}</b> · data folder <code>{s.dataDir}</code></p></div>
         <div className="actions"></div></div>
 
+      <HostedForm s={s} onToast={setToast} reload={reload} />
+
       <div className="grid-2">
         <Card title="Archive status">
           <table className="tbl"><tbody>
             <tr><th>Records in the archive</th><td>{s.counts.records} response(s) · {s.counts.imports} import(s)</td></tr>
-            <tr><th>Last import</th><td>{s.counts.lastImportUtc ? fmt(s.counts.lastImportUtc) : 'none yet'}</td></tr>
+            <tr><th>Last successful sync</th><td>{h.sync.lastSuccessUtc ? fmt(h.sync.lastSuccessUtc) : 'never'}{h.sync.lastError ? <div className="small" style={{ color: 'var(--bad)' }}>{h.sync.lastError}</div> : null}</td></tr>
             <tr><th>Last briefing</th><td>{h.lastPublication ? `${h.lastPublication.summaryId} rev ${h.lastPublication.revision} · ${h.lastPublication.state} · ${fmt(h.lastPublication.generatedAtUtc)}` : 'none yet'}</td></tr>
             <tr><th>Briefing wording</th><td><Chip tone={s.ai.ok ? 'ok' : 'muted'}>{s.ai.ok ? 'Local AI (Ollama) + deterministic facts' : 'Deterministic template'}</Chip><div className="small muted">{s.ai.detail}</div></td></tr>
-            <tr><th>Forms export time zone</th><td><input style={{ width: 200 }} defaultValue={s.app.forms.exportTimeZone} onBlur={(e) => e.target.value !== s.app.forms.exportTimeZone && save({ exportTimeZone: e.target.value })} /><div className="small muted">Time zone of the "Completion time" column in the Excel file. Check it against your test submission (see the guide).</div></td></tr>
+            <tr><th>Excel-import time zone (fallback only)</th><td><input style={{ width: 200 }} defaultValue={s.app.forms.exportTimeZone} onBlur={(e) => e.target.value !== s.app.forms.exportTimeZone && save({ exportTimeZone: e.target.value })} /><div className="small muted">Time zone of the "Completion time" column in the Excel file. Check it against your test submission (see the guide).</div></td></tr>
           </tbody></table>
         </Card>
-        <Card title="Guard form link and QR">
-          {s.qr ? <div className="qrbox"><img src={s.qr} alt="QR code for the guard form" /><div><div className="mono">{s.formUrl}</div>
-            {s.environment === 'demo' && <p className="alert alert-warn small">Demo form on this computer (127.0.0.1). A phone can only open it if you enable the LAN preview below — synthetic tests only.</p>}
-            <button onClick={() => api('signagePdf').then((x) => x.saved && setToast(`Saved ${x.saved}`)).catch((e) => setToast(e.message))}>Print-ready QR sign (PDF)</button></div></div> : <p className="muted">No form link set.</p>}
-          <label className="field">Microsoft Forms link (the guard link, from Share → Anyone can respond)
-            <input value={formUrl ?? s.app.intake.formUrl} onChange={(e) => setFormUrl(e.target.value)} placeholder="https://forms.office.com/r/…" /></label>
-          <button className="btn-ghost" onClick={() => save({ formUrl: formUrl ?? s.app.intake.formUrl }, 'Form link saved — regenerate signage')}>Save link</button>
-          {s.environment === 'demo' && <label className="chk"><input type="checkbox" checked={s.app.intake.lanPreview} onChange={(e) => save({ lanPreview: e.target.checked }, 'Restart the app to apply LAN preview')} /> LAN preview of the demo form (development option, synthetic data only)</label>}
-        </Card>
+        <Background onToast={setToast} />
       </div>
 
       <ShiftTimes s={s} onToast={setToast} reload={reload} />

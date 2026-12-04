@@ -1,0 +1,55 @@
+name: mac-verify
+# Builds the Apple-silicon DMG/zip (unsigned) on a real macOS runner and runs the installed-style app headless against a local relay.
+# CI evidence only: not a real phone, not a person at a Mac. LaunchAgent registration is attempted and reported but non-blocking.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-14
+    timeout-minutes: 40
+    env:
+      FEED_TOKEN: ci-feed-token-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build && npm run relay:build
+      - name: Build DMG + zip (unsigned)
+        run: npx electron-builder --mac --arm64 --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Checksums
+        run: cd release && shasum -a 256 *.dmg *.zip | tee SHA256SUMS-mac.txt
+      - name: Headless run of the built app against a local relay
+        run: |
+          APP="release/mac-arm64/DSV Security Operations.app"
+          xattr -cr "$APP"; codesign --force --deep --sign - "$APP"
+          PORT=4791 HOST=127.0.0.1 RELAY_DB="$RUNNER_TEMP/r.sqlite" node dist/relay.cjs & sleep 2
+          cat > submit.mjs <<'JS'
+          const base='http://127.0.0.1:4791'; const s=await (await fetch(base+'/schema.json')).json();
+          const a={guard_name:'CI Guard (TEST SUBMISSION)',submission_type:'start_checklist',shift_start_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),shift_type:'weekday_afternoon',has_issue:'no',attestation:'confirmed'};
+          for(const q of s.questions) if(q.key.startsWith('check.')) a[q.key]='good';
+          const r=await fetch(base+'/api/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionId:crypto.randomUUID(),answers:a})}); console.log(r.status,await r.text());
+          JS
+          node submit.mjs
+          export DSV_RELAY_TOKEN="$FEED_TOKEN"
+          "$APP/Contents/MacOS/DSV Security Operations" --configure-relay=http://127.0.0.1:4791 --confirm-shift-times --background --once | tee mac-run.txt
+          cat "$HOME/Library/Application Support/DSV Security Operations/environments/dsv/last-background-run.json" || find "$HOME/Library/Application Support" -name last-background-run.json -exec cat {} \;
+      - name: LaunchAgent install (informational)
+        continue-on-error: true
+        run: |
+          APP="release/mac-arm64/DSV Security Operations.app"
+          "$APP/Contents/MacOS/DSV Security Operations" --install-background --background-status
+          launchctl print gui/$(id -u)/com.dsv.shiftbriefings | head -20
+          "$APP/Contents/MacOS/DSV Security Operations" --remove-background
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/SHA256SUMS-mac.txt
+          retention-days: 14

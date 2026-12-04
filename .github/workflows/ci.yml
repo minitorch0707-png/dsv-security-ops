@@ -19,7 +19,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - name: Electron E2E (synthetic demo, phone viewport)
+      - run: npm run relay:build
+      - name: Electron E2E (local relay, phone viewport, live briefings, chat)
         run: |
           npm install --no-save playwright@1.63.0
           npx playwright install --with-deps chromium

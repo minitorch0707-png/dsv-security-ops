@@ -1,0 +1,120 @@
+name: windows-verify
+# Builds the Windows x64 installer, installs it silently on a real Windows runner, and exercises the background job
+# against a LOCAL relay (same handler as the Cloudflare Worker) using real HTTP submissions, the real Task Scheduler,
+# and the real installed exe with no app window. This is CI evidence, NOT a substitute for a real phone / a person on a Windows PC.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults: { run: { shell: pwsh } }
+    env:
+      FEED_TOKEN: ci-feed-token-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: node scripts/data-guard.mjs
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run relay:build
+      - name: Build Windows installer (unsigned)
+        run: npx electron-builder --win --x64 --publish never
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+      - name: Installer files
+        run: |
+          Get-ChildItem release -Filter *.exe | ForEach-Object { "{0}  {1}  {2:N1} MB" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name, ($_.Length/1MB) } | Tee-Object release\SHA256SUMS-win.txt
+      - name: Silent install (per-user NSIS)
+        run: |
+          $setup = Get-ChildItem release -Filter 'DSV-Security-Operations-Setup-*.exe' | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'DSV Security Operations.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'installed exe not found' }
+          "EXE=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "Installed: $($exe.FullName)"
+      - name: Start local relay (public form + private feed)
+        run: |
+          $env:PORT='4791'; $env:HOST='127.0.0.1'; $env:RELAY_DB="$env:RUNNER_TEMP\relay.sqlite"
+          Start-Process node -ArgumentList 'dist/relay.cjs' -RedirectStandardOutput relay.out.txt -RedirectStandardError relay.err.txt -WindowStyle Hidden
+          for ($i=0; $i -lt 40; $i++) { try { if ((Invoke-WebRequest http://127.0.0.1:4791/api/health -UseBasicParsing).StatusCode -eq 200) { break } } catch { Start-Sleep -Milliseconds 250 } }
+          (Invoke-WebRequest http://127.0.0.1:4791/f -UseBasicParsing).StatusCode
+          try { Invoke-WebRequest http://127.0.0.1:4791/api/feed -UseBasicParsing } catch { "feed without key -> HTTP $($_.Exception.Response.StatusCode.value__) (expected 401)" }
+      - name: Helper for submissions
+        run: |
+          @'
+          const base='http://127.0.0.1:4791'; const n=Number(process.argv[2]||1); const tag=process.argv[3]||'CI';
+          const s=await (await fetch(base+'/schema.json')).json();
+          for(let i=0;i<n;i++){ const a={guard_name:`${tag} Guard ${i+1} (TEST SUBMISSION)`,submission_type:'start_checklist',shift_start_date:new Date().toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),shift_type:['weekday_afternoon','weekday_morning','weekday_night'][i%3],has_issue:'no',attestation:'confirmed'};
+            for(const q of s.questions) if(q.key.startsWith('check.')) a[q.key]='good';
+            const r=await fetch(base+'/api/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionId:crypto.randomUUID(),answers:a})}); console.log('submit',i+1,r.status,await r.text()); }
+          '@ | Set-Content -Encoding utf8 submit.mjs
+      - name: Configure the installed app (admin switches) and register the background job with Task Scheduler
+        run: |
+          $env:DSV_RELAY_TOKEN=$env:FEED_TOKEN
+          & $env:EXE --configure-relay=http://127.0.0.1:4791 --confirm-shift-times --install-background --background-status | Tee-Object -FilePath admin.out.txt
+          Start-Sleep 2; Get-Content admin.out.txt
+          schtasks /Query /TN "DSV Shift Briefings" /V /FO LIST | Tee-Object task-query.txt
+      - name: "Scenario 1: window closed; two real HTTP submissions; the Task Scheduler runs the installed app"
+        run: |
+          if (Get-Process -Name 'DSV Security Operations' -ErrorAction SilentlyContinue) { throw 'app window/process is running' }
+          node submit.mjs 2 S1
+          # The scheduled task reads the key from the OS environment of the user session; set it as a persistent user variable for this CI user only.
+          [Environment]::SetEnvironmentVariable('DSV_RELAY_TOKEN', $env:FEED_TOKEN, 'User')
+          schtasks /Run /TN "DSV Shift Briefings"
+          $data = "$env:APPDATA\DSV Security Operations\environments\dsv"
+          $ok=$false
+          for ($i=0; $i -lt 60; $i++) { Start-Sleep 3; $f = Get-ChildItem "$env:APPDATA" -Recurse -Filter last-background-run.json -ErrorAction SilentlyContinue | Select-Object -First 1; if ($f) { $j = Get-Content $f.FullName -Raw | ConvertFrom-Json; if ($j.records -ge 2) { $ok=$true; break } } }
+          Get-Content $f.FullName
+          "DATA_DIR=$($f.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          schtasks /Query /TN "DSV Shift Briefings" /V /FO LIST | Select-String 'Last Result|Last Run Time'
+          if (-not $ok) { throw 'scheduled task did not ingest the submissions' }
+          if (-not $j.sync.ok -or $j.records -ne 2 -or -not ($j.liveRebuilt -contains 'daily')) { throw 'sync/live briefing result unexpected' }
+      - name: "Scenario 2: downtime backlog + restart catch-up (fresh process after the weekly cutoff) produces the final weekly HTML + PDF"
+        run: |
+          schtasks /Change /TN "DSV Shift Briefings" /DISABLE
+          node submit.mjs 3 S2          # arrives while nothing is running
+          Start-Sleep 2
+          if (Get-Process -Name 'DSV Security Operations' -ErrorAction SilentlyContinue) { throw 'app process is running' }
+          $env:DSV_RELAY_TOKEN=$env:FEED_TOKEN; $env:DSV_ALLOW_TEST_CLOCK='1'
+          # simulated "now": the Monday after this week's cutoff (clock injection is test-only and refused unless DSV_ALLOW_TEST_CLOCK=1)
+          $d = (Get-Date).ToUniversalTime().Date; while ($d.DayOfWeek -ne 'Monday') { $d = $d.AddDays(1) }; $d = $d.AddDays(7).AddHours(20)
+          $env:DSV_TEST_NOW = $d.ToString("yyyy-MM-ddTHH:mm:ssZ")
+          & $env:EXE --background --once | Tee-Object scenario2.out.txt
+          "exit code: $LASTEXITCODE"
+          $j = Get-Content "$env:DATA_DIR\last-background-run.json" -Raw | ConvertFrom-Json
+          $j | ConvertTo-Json -Depth 6
+          if ($j.records -ne 5) { throw "expected 5 records after catch-up, got $($j.records)" }
+          if (-not ($j.publications | Where-Object { $_.result -eq 'published' })) { throw 'final weekly was not published on catch-up' }
+          if (-not ($j.savedFiles | Where-Object { $_ -like '*.pdf' })) { throw 'final weekly PDF was not saved' }
+          Get-ChildItem "$env:DATA_DIR\briefings" | Format-Table Name, Length
+          schtasks /Change /TN "DSV Shift Briefings" /ENABLE
+      - name: Background job remove (clean uninstall of the task)
+        if: always()
+        run: |
+          [Environment]::SetEnvironmentVariable('DSV_RELAY_TOKEN', $null, 'User')
+          & $env:EXE --remove-background
+      - name: Archive-safe evidence
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          Copy-Item release\SHA256SUMS-win.txt, admin.out.txt, task-query.txt, scenario2.out.txt, relay.out.txt -Destination evidence -ErrorAction SilentlyContinue
+          if ($env:DATA_DIR) { Copy-Item "$env:DATA_DIR\last-background-run.json" evidence -ErrorAction SilentlyContinue; if (Test-Path "$env:DATA_DIR\briefings\*.pdf") { Copy-Item "$env:DATA_DIR\briefings\*.pdf" evidence } }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-x64-installer
+          path: |
+            release/*.exe
+            release/SHA256SUMS-win.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-evidence
+          path: evidence/*
+          retention-days: 14
