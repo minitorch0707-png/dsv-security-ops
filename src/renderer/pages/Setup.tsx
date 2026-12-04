@@ -96,7 +96,7 @@ function HostedForm({ s, onToast, reload }: { s: any; onToast: (m: string) => vo
         <p className="small"><b>Guards never need a code.</b> They scan this QR (or open the link) and fill in the form on their phone. Urgent problems: phone or radio the supervisor directly.</p>
         {!open && <button className="btn-link small" onClick={() => setOpen(true)}>Connect a different form…</button>}
       </>}
-      {open && <div className="pairbox">
+      {open && <div className={connected ? "pairbox" : "pairbox first"}>
         {!connected && <ol className="plain small">
           <li><b>Guards never need a code.</b> They scan the QR on the wall and fill in the form on their phone.</li>
           <li><b>This computer is connected once</b>, so it can collect those responses privately. The person who owns the form makes a one-time <b>pairing code</b> for you.</li>

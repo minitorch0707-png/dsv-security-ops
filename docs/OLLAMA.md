@@ -13,7 +13,7 @@ The briefing is complete and correct **without** a model. Local AI only rephrase
 
 ## One-time install (Mac or Windows)
 1. Install **Ollama** from https://ollama.com/download and open it once (it runs in the menu bar / tray).
-2. Open **DSV Security Operations → Setup & health → Local AI**. If it says *model missing*, click **Download approved model** (about 2.5 GB, once; Ollama does the download).
+2. Open **DSV Security Operations → Setup → Local AI**. If it says *model missing*, click **Download approved model** (about 2.5 GB, once; Ollama does the download).
 3. Click **Test now**. You should see *Local AI worked*, with the time it took.
 
 Until then — or any time Ollama is closed, slow, or gives an unusable answer — the weekly PDF is still produced, with wording marked **Deterministic template**. Nothing waits on the model.

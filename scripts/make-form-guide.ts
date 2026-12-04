@@ -53,14 +53,14 @@ p('- Add one **Attestation** section last (it contains only the confirmation que
 p();
 p('## 5. Share and print');
 p('1. **Share** → choose **Anyone can respond** → copy the link (looks like `https://forms.office.com/r/xxxxxxxx`).');
-p('2. In the DSV Security Operations app: **Setup & health → paste the link → Save link → Print-ready QR sign (PDF)**. Print it and post it at the guard station. The sign tells guards to phone their supervisor for urgent issues.');
+p('2. In the DSV Security Operations app: **Setup → Connect the guard form → Print-ready QR sign (PDF)**. Print it and post it at the guard station. The sign tells guards to phone their supervisor for urgent issues.');
 p();
 p('## 6. Test it (required before posting the sign)');
 p('1. On a phone scan the QR code and submit one checklist. Type your name as `Your Name (TEST SUBMISSION)`.');
 p('2. In Forms open **Responses → Open in Excel** (downloads an .xlsx).');
 p('3. In the app click **Import Forms Responses** and choose the file. You should see **1 new**.');
-p('4. **Check the time zone:** compare the record\'s submitted time in the app (Shift archive → open the record) with the actual time you submitted. If it is off by a few hours, change **Forms export time zone** in Setup & health, then use **Setup & health → Clear all imported records** and import the same file again. **This has not yet been verified against a real Forms export** — please confirm it with your test.');
+p('4. **Check the time zone:** compare the record\'s submitted time in the app (Shift records → open the record) with the actual time you submitted. If it is off by a few hours, change **Forms export time zone** in Setup & health, then use **Setup & health → Clear all imported records** and import the same file again. **This has not yet been verified against a real Forms export** — please confirm it with your test.');
 p('5. Importing the same file again must show **0 new, 1 already imported**.');
-p('6. **Before real use:** Setup & health → **Clear all imported records** (removes your test submission; settings are kept) and delete the test response in Forms (Responses → ⋯ → Delete all responses).');
+p('6. **Before real use:** Setup → **Clear all imported records** (removes your test submission; settings are kept) and delete the test response in Forms (Responses → ⋯ → Delete all responses).');
 fs.writeFileSync('docs/FORM_SETUP.md', lines.join('\n') + '\n');
 console.log('wrote docs/FORM_SETUP.md');

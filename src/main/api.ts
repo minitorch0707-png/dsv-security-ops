@@ -93,7 +93,7 @@ export function archiveState(rt: Runtime): { kind: 'demo' | 'not_connected' | 'e
   if (rt.env === 'demo') return { kind: 'demo', label: 'DEMO — synthetic data', detail: 'Developer demo database.' };
   const n = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c);
   const pilot = /pilot|test/i.test(rt.app.relay.label ?? '');
-  if (!rt.app.relay.baseUrl && n === 0) return { kind: 'not_connected', label: 'EMPTY — no form connected', detail: 'Connect the hosted form in Setup & health.' };
+  if (!rt.app.relay.baseUrl && n === 0) return { kind: 'not_connected', label: 'EMPTY — no form connected', detail: 'Connect the guard form in Setup.' };
   if (n === 0) return { kind: 'empty', label: pilot ? 'PILOT — empty archive' : 'EMPTY ARCHIVE', detail: 'Waiting for the first submission.' };
   if (pilot) return { kind: 'pilot', label: 'PILOT DATA — test form, not operational', detail: rt.app.relay.label ?? '' };
   return { kind: 'live', label: 'LIVE ARCHIVE', detail: rt.app.relay.label ?? rt.app.relay.baseUrl };

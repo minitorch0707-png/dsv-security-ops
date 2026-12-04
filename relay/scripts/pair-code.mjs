@@ -22,4 +22,4 @@ const minutes = Math.min(24 * 60, Math.max(5, Number(arg('--minutes', '30'))));
 const expires = new Date(Date.now() + minutes * 60_000).toISOString();
 const label = String(arg('--label', 'desktop')).replace(/'/g, '').slice(0, 60);
 run(`INSERT INTO pair_codes (code_hash, label, expires_at) VALUES ('${hash}', '${label}', '${expires}')`);
-console.log(`\nPairing code: ${code.slice(0, 5)}-${code.slice(5)}   (single use, expires ${expires})\nEnter it in the app: Setup & health → Hosted form → Pairing code.\n`);
+console.log(`\nPairing code: ${code.slice(0, 5)}-${code.slice(5)}   (single use, expires ${expires})\nEnter it in the app: Setup → "Connect the guard form" → Pairing code → Pair this computer.\n`);

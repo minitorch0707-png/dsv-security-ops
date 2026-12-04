@@ -26,7 +26,7 @@ npx wrangler deploy                            # prints https://dsv-shift-form.<
 cd .. && npm run relay:pair-code -- --minutes 60 --label "Manager PC"   # single-use code, printed only to you
 ```
 
-Then in the desktop app: Setup → Hosted form → paste the Worker URL and the pairing code → **Pair this computer**.
+Then in the desktop app: Setup → **Connect the guard form** → paste the Worker URL and the pairing code → **Pair this computer**.
 The app generates its own key, stores it in the operating system's encrypted storage, and sends the relay
 only its SHA-256; the code stops working once used (or when it expires; max 24 h). Failed pairing attempts
 are rate-limited per IP. Revoke every paired computer with `npm run relay:pair-code -- --revoke-all`, then re-pair.
