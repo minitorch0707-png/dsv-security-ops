@@ -25,6 +25,7 @@ protocols:
     schemes: [dsvops]
 artifactName: DSV-Security-Operations-${version}-${os}-${arch}.${ext}
 mac:
+  icon: build/icon.png
   target:
     - target: dmg
       arch: [arm64]
@@ -37,6 +38,7 @@ mac:
 dmg:
   artifactName: DSV-Security-Operations-${version}-mac-arm64.dmg
 win:
+  icon: build/icon.png
   target:
     - target: nsis
       arch: [x64]
@@ -49,6 +51,7 @@ nsis:
   createDesktopShortcut: true
   shortcutName: DSV Security Operations
 linux:
+  icon: build/icon.png
   target: [dir]
   category: Office
 publish: null

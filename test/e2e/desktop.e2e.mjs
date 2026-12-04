@@ -13,7 +13,7 @@ const env = { ...process.env, DSV_OPS_DATA_DIR: dataDir };
 const log = (...a) => console.log('[e2e]', ...a);
 const shot = async (page, name) => page.screenshot({ path: path.join(out, `${name}.png`), fullPage: false });
 
-const app = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env, cwd: process.cwd() });
+const app = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', '--env=demo', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env, cwd: process.cwd() });
 const win = await app.firstWindow();
 await win.setViewportSize({ width: 1440, height: 940 }).catch(() => {});
 await win.waitForSelector('text=Overview');
@@ -105,9 +105,45 @@ await win.waitForSelector('text=Audit trace');
 await shot(win, '08-reports');
 await win.evaluate(() => (location.hash = '/setup'));
 await win.waitForSelector('text=Connection status');
+await win.waitForSelector('text=Local AI (Ollama)');
 await shot(win, '09-setup');
 const alerts = fs.readFileSync(path.join(dataDir, 'environments/demo/demo-channel.jsonl'), 'utf8').trim().split('\n').length;
 log('demo channel alerts delivered:', alerts);
+
+// ---- First run: nothing is available until the person chooses Demo or Connect to DSV
+const launchIso = async (extraArgs, tag) => {
+  const dd = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', `dsv-e2e-${tag}-`));
+  const ud = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', `dsv-ud-${tag}-`));
+  const a = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', `--user-data-dir=${ud}`, ...extraArgs, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env: { ...process.env, DSV_OPS_DATA_DIR: dd }, cwd: process.cwd() });
+  return { a, w: await a.firstWindow() };
+};
+{
+  const { a, w } = await launchIso([], 'first');
+  await w.setViewportSize({ width: 1200, height: 800 }).catch(() => {});
+  await w.waitForSelector('text=Welcome to DSV Security Operations');
+  await w.waitForSelector('text=Connect to DSV'); await w.waitForSelector('text=Try the demo');
+  await shot(w, '10-first-run');
+  const blocked = await w.evaluate(() => window.dsv.call('overview').then(() => 'allowed', (e) => e.message));
+  if (!/Choose Demo or Connect to DSV first/.test(blocked)) throw new Error('first run must block reporting calls: ' + blocked);
+  await a.close();
+  log('first-run chooser verified; reporting blocked until a choice is made');
+}
+// ---- DSV environment, not signed in: Connect screen only, every record/export/settings call refused in the main process
+{
+  const { a, w } = await launchIso(['--env=dsv'], 'dsv');
+  await w.setViewportSize({ width: 1200, height: 860 }).catch(() => {});
+  await w.waitForSelector('text=Connect your DSV account');
+  await shot(w, '11-connect-no-profile');
+  const refused = await w.evaluate(async () => { const r = {}; for (const m of ['overview', 'publications', 'search', 'record', 'exceptions', 'outbox', 'audit', 'export', 'saveSettings', 'runCycle', 'setup', 'whoami']) r[m] = await window.dsv.call(m, {}).then(() => 'ALLOWED', (e) => /does not allow/.test(e.message) ? 'refused' : e.message); return r; });
+  const bad = Object.entries(refused).filter(([, v]) => v !== 'refused');
+  if (bad.length) throw new Error('unsigned DSV user reached: ' + JSON.stringify(bad));
+  const connectNoProfile = await w.evaluate(() => window.dsv.call('auth.connect').then(() => 'ok', (e) => e.message));
+  if (!/Import the DSV deployment profile first/.test(connectNoProfile)) throw new Error('connect without profile: ' + connectNoProfile);
+  const st = await w.evaluate(() => window.dsv.call('auth.status'));
+  if (st.status.authorized || st.environment !== 'dsv') throw new Error('unexpected auth status ' + JSON.stringify(st));
+  await a.close();
+  log('unsigned DSV session verified: 12 reporting calls refused, connect blocked without a profile');
+}
 await browser.close();
 await app.close();
 console.log(JSON.stringify({ ok: true, receipt1: id, receipt2: /Record: (\S+)/.exec(receipt2)[1], alerts }));

@@ -7,9 +7,11 @@ import { DateTime } from 'luxon';
 import QRCode from 'qrcode';
 import { CHECKS, SHIFT_TYPES, FORM_SCHEMA_VERSION } from '../core/form-schema';
 import { addDays, slotsForServiceRange, validateContinuity, weekStartFor, periodFor } from '../core/roster';
-import { aiHealth } from '../core/ai/ollama';
+import { aiHealth, assertLocalOnly, diagnoseAi, type AiDiagnosis } from '../core/ai/ollama';
+import { ollamaInstalled } from '../core/ai/detect';
 import { computeCoverage, type CoverageReport } from '../core/coverage';
 import { esc } from '../core/render';
+import { BRAND, logoBlock } from '../core/brand';
 import { acceptReport, applyCorrection, exceptionAction, resolveCollision, ingest } from '../store/pipeline';
 import { goLiveDate, snapshotAndFacts, toSnapReport } from '../store/snapshot';
 import { publishPeriod, scheduledRunUtc } from '../store/publish';
@@ -44,6 +46,14 @@ type Handler = (rt: Runtime, p: any, user: User, host: HostServices) => unknown;
 const M: Record<string, { role: Role; fn: Handler }> = {};
 const def = (name: string, role: Role, fn: Handler) => { M[name] = { role, fn }; };
 
+export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollamaInstalled()): Promise<AiDiagnosis> {
+  const h = await aiHealth(rt.app.ai);
+  const row = rt.db.prepare('SELECT narrative_json, generated_at_utc FROM publications ORDER BY generated_at_utc DESC LIMIT 1').get() as Row | undefined;
+  let last: { mode: string; fallbackReason?: string | null; at?: string | null } | null = null;
+  if (row) { try { const n = JSON.parse(row.narrative_json); last = { mode: n.mode, fallbackReason: n.fallbackReason ?? null, at: row.generated_at_utc }; } catch { /* ignore */ } }
+  return diagnoseAi(h, rt.app.ai, installed, last);
+}
+
 const today = (rt: Runtime) => DateTime.now().setZone(rt.site.timeZone).toISODate()!;
 
 def('whoami', 'viewer', (rt, _p, user) => ({ user, environment: rt.env, site: { id: rt.site.siteId, name: rt.site.displayName, zone: rt.site.timeZone }, formSchemaVersion: FORM_SCHEMA_VERSION, checks: CHECKS.map((c) => ({ key: c.key, label: c.label })), shiftTypes: SHIFT_TYPES }));
@@ -57,7 +67,7 @@ def('overview', 'viewer', async (rt) => {
   const urgent = rt.db.prepare("SELECT id, display_id, title, severity, status, category, first_seen_utc, owner FROM exceptions WHERE urgent = 1 AND status != 'resolved' ORDER BY first_seen_utc DESC").all();
   const review = Number((rt.db.prepare("SELECT COUNT(*) c FROM shift_reports WHERE status IN ('needs_review','duplicate_review')").get() as Row).c);
   return {
-    environment: rt.env, health: health(rt), ai: await aiHealth(rt.app.ai),
+    environment: rt.env, health: health(rt), ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt),
     briefing: pub ? { id: pub.id, summaryId: pub.summary_id, revision: pub.revision, generatedAtUtc: pub.generated_at_utc, state: pub.state, mode: pub.mode, periodStart: pub.period_start, facts: JSON.parse(pub.facts_json), html: pub.html } : null,
     expectedBriefing: (() => { const due = scheduledRunUtc(rt.site, lastWeek); const p = new Date().toISOString() < due ? lastWeek : curWeek; return { periodStart: p, scheduledUtc: scheduledRunUtc(rt.site, p) }; })(),
     goLive: goLiveDate(rt.db, rt.site),
@@ -168,10 +178,26 @@ def('setup', 'viewer', async (rt, _p, _u, host) => {
   return {
     environment: rt.env, dataDir: rt.dir, app: { ...rt.app, sync: { ...rt.app.sync, graph: rt.app.sync.graph ? { ...rt.app.sync.graph, workerCertPrivateKeyPath: rt.app.sync.graph.workerCertPrivateKeyPath ? '(set)' : undefined } : undefined } },
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
-    ai: await aiHealth(rt.app.ai), health: health(rt), formUrl, demoIntakeUrl: host.demoIntakeUrl(),
+    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, demoIntakeUrl: host.demoIntakeUrl(),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
   };
+});
+def('aiCheck', 'viewer', (rt) => aiDiagnosis(rt));
+/** Asks the LOCAL Ollama to download the approved model. Ollama itself does the download; this app never talks to the internet. */
+def('aiPull', 'admin', async (rt, _p, user) => {
+  assertLocalOnly(rt.app.ai);
+  const res = await fetch(`${rt.app.ai.baseUrl}/api/pull`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: rt.app.ai.model, stream: false }), signal: AbortSignal.timeout(30 * 60_000) });
+  if (!res.ok) throw new Error(`Ollama could not download the model (HTTP ${res.status}). Check the internet connection or ask DSV IT to provision the model offline.`);
+  rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'ai_model_pull', 'ai', rt.app.ai.model, '{}');
+  return aiDiagnosis(rt);
+});
+/** Runs one real narration of the current week and reports mode, latency and any fallback reason. Publishes nothing. */
+def('aiTest', 'manager', async (rt, _p, user) => {
+  const t0 = Date.now();
+  const per = periodFor(rt.site, 'weekly', today(rt));
+  const r: any = await publishPeriod(rt.db, rt.site, { cadence: 'weekly', periodStart: per.start, environment: rt.env, trigger: 'preview', actor: user.upn, ai: rt.app.ai, leases: rt.leases, holder: `desktop:${process.pid}` });
+  return { mode: r.narrative?.mode ?? 'deterministic', fallbackReason: r.narrative?.fallbackReason ?? null, model: r.narrative?.model ?? null, millis: Date.now() - t0 };
 });
 def('saveSettings', 'admin', (rt, p, user) => {
   const a = structuredClone(rt.app);
@@ -252,14 +278,14 @@ export async function callApi(rt: Runtime, user: User, host: HostServices, metho
 export async function signageHtml(url: string, postLabel: string, demo: boolean): Promise<string> {
   const qr = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 2, width: 900 });
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>
-@page{size:Letter;margin:0.5in}body{font-family:"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:#111;margin:0}
-.wm{font-size:42px;font-weight:900;color:#002664;letter-spacing:6px;margin-top:4px}.t{font-size:30px;font-weight:800;margin:10px 0 4px}
-.s{font-size:20px;margin:4px 0 14px}img{width:4.6in;height:4.6in;image-rendering:pixelated}.steps{font-size:19px;text-align:left;display:inline-block;margin:10px 0}
-.url{font:600 18px/1.3 Consolas,Menlo,monospace;word-break:break-all;border:2px solid #002664;padding:8px 10px;margin:10px auto;max-width:6.8in}
+@page{size:Letter;margin:0}body{font-family:"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:#111;margin:0;padding:0 0.5in 0.35in}
+.band{background:${BRAND.navy};display:flex;justify-content:center;margin:0 -0.5in}.t{font-size:30px;font-weight:800;margin:10px 0 4px}
+.s{font-size:20px;margin:4px 0 14px}img.qr{width:4.4in;height:4.4in;image-rendering:pixelated}.steps{font-size:19px;text-align:left;display:inline-block;margin:10px 0}
+.url{font:600 18px/1.3 Consolas,Menlo,monospace;word-break:break-all;border:2px solid ${BRAND.navy};padding:8px 10px;margin:10px auto;max-width:6.8in}
 .post{font-size:16px;margin-top:8px}.demo{background:#fff3cd;border:3px solid #b58900;font-weight:800;padding:6px;font-size:18px}.f{font-size:12px;color:#444;margin-top:10px}</style></head><body>
 ${demo ? '<div class="demo">SYNTHETIC DEMO SIGN — not for posting at a DSV site</div>' : ''}
-<div class="wm">DSV</div><div class="t">Daily Shift Security Checklist</div><div class="s">Scan at the start of every shift — weekdays and weekends</div>
-<img alt="QR code for the guard checklist" src="${qr}">
+<div class="band">${logoBlock('white', 154)}</div><div class="t">Daily Shift Security Checklist</div><div class="s">Scan at the start of every shift — weekdays and weekends</div>
+<img class="qr" alt="QR code for the guard checklist" src="${qr}">
 <div class="steps"><ol><li>Open your phone camera and scan the code.</li><li>Sign in with your DSV work account.</li><li>Choose <b>Start-of-shift checklist</b>, or add an update / correction later.</li></ol></div>
 <div class="url">${esc(url)}</div>
 <div class="post">Post: ${esc(postLabel)}</div>

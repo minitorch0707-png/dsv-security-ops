@@ -1,5 +1,5 @@
 declare global {
-  interface Window { dsv: { call<T = any>(method: string, params?: unknown): Promise<T>; onNavigate(fn: (route: string) => void): () => void } }
+  interface Window { dsv: { call<T = any>(method: string, params?: unknown): Promise<T>; onNavigate(fn: (route: string) => void): () => void; onAuthChanged(fn: () => void): () => void } }
 }
 export const api = <T = any>(method: string, params?: unknown): Promise<T> => window.dsv.call<T>(method, params).catch((e: Error) => { throw new Error(e.message.replace(/^Error invoking remote method 'dsv:api': (Error: )?/, '')); });
 

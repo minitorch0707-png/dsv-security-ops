@@ -15,7 +15,9 @@ export type GraphConfig = {
   tenantId: string; // pinned tenant (GUID) — never "common" in production
   clientId: string; // public client for the desktop (PKCE)
   workerClientId?: string; // certificate-backed app for the unattended worker
+  /** Windows: SHA-1 thumbprint of the cert in the certificate store (non-exportable key). macOS PEM mode: SHA-256 thumbprint. */
   workerCertThumbprint?: string;
+  workerCertStore?: 'LocalMachine' | 'CurrentUser';
   workerCertPrivateKeyPath?: string; // path in OS-protected storage; never in the repo
   siteId: string; // SharePoint site id (selected resource grant)
   intakeListId: string;
@@ -37,7 +39,8 @@ export type AppConfig = {
 export function defaultAppConfig(env: Env): AppConfig {
   return {
     environment: env,
-    ai: { ...DEFAULT_AI_CONFIG },
+    // Local Ollama is ON by default (pilot and production). It only rephrases highlights; any problem falls back to the labelled template.
+    ai: { ...DEFAULT_AI_CONFIG, enabled: true },
     notifications: env === 'demo' ? { channel: 'demo', demoMode: 'ok', emailEnabled: false, weeklyPush: false } : { channel: 'none', demoMode: 'ok', emailEnabled: false, weeklyPush: false },
     sync: env === 'demo' ? { source: 'demo-local', intervalMinutes: 15 } : { source: 'import-folder', intervalMinutes: 15 },
     intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse (example label)' },
@@ -66,6 +69,8 @@ export type Runtime = {
   app: AppConfig;
   leases: LeaseStore;
   sink: NotificationSink | null;
+  /** Desktop only: delegated Graph token of the signed-in manager. The worker uses its certificate instead. */
+  graphToken?: () => Promise<string>;
   saveSite(cfg: SiteConfig, actor: string): void;
   saveApp(cfg: AppConfig, actor: string): void;
   close(): void;

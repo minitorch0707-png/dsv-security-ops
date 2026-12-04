@@ -41,3 +41,7 @@ The output covers sync (last success, watermark, error), heartbeat age, outbox c
 - **Interrupted publication.** The lease expires (10 minutes) and the next run takes over. Because of the input hash, re-running is safe.
 - **Graph auth failure.** Sync fails visibly (`lastError`) and publication is held as stale. Intake and alerts keep running in Microsoft 365. Fix the certificate or consent; **never widen scopes**.
 - **Backlog after an outage.** Run `cycle` manually; it is idempotent.
+
+
+## Credential (update)
+On Windows the worker signs its Entra client assertion with a non-exportable key in the certificate store (`configure-worker --thumbprint ... --store LocalMachine`); the PEM-path mode is a macOS/testing fallback. Verify with `preflight`. Untested on real Windows.

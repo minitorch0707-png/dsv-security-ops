@@ -49,3 +49,9 @@ Prefer the narrower per-list grant (`Lists.SelectedOperations.Selected`, `POST /
 - [ ] A worker `health` / `sync` run reads the Intake list and cannot read any other site (expect 403).
 - [ ] No secret is present in the app registration, desktop package, or worker configuration.
 - [ ] The tenant GUID is pinned. A sign-in attempt from another tenant fails.
+
+
+## Update (supersedes earlier PEM wording)
+- Worker: certificate in the Windows certificate store (non-exportable); upload only the public .cer. PEM path is a testing fallback.
+- Desktop app: define app roles `Ops.Viewer`, `Ops.Manager`, `Ops.Admin`, set Assignment required = Yes, assign groups.
+- See docs/IT_SETUP_AND_VERIFICATION.md.

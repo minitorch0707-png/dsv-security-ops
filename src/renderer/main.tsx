@@ -8,6 +8,7 @@ import { Archive } from './pages/Archive';
 import { RecordView } from './pages/Record';
 import { Exceptions } from './pages/Exceptions';
 import { Setup } from './pages/Setup';
+import { BrandMark, ConnectScreen, FirstRun, type AuthInfo } from './pages/Connect';
 
 type Who = { user: { upn: string; name: string; roles: string[]; source: string }; environment: 'demo' | 'dsv'; site: { id: string; name: string; zone: string } };
 
@@ -30,11 +31,23 @@ const NAV = [
   ['/setup', 'Setup & health'],
 ] as const;
 
-function App() {
+function Gate() {
+  const [info, setInfo] = useState<AuthInfo | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const reload = () => api<AuthInfo>('auth.status').then(setInfo).catch((e) => setErr(e.message));
+  useEffect(() => { reload(); const off = window.dsv?.onAuthChanged?.(reload); const t = setInterval(reload, 60_000); return () => { off?.(); clearInterval(t); }; }, []);
+  if (err) return <div className="loading" role="alert">{err}</div>;
+  if (!info) return <div className="loading">Loading…</div>;
+  if (info.firstRun) return <FirstRun />;
+  if (info.environment === 'dsv' && !info.status.authorized) return <ConnectScreen info={info} reload={reload} />;
+  return <App authKey={`${info.status.user?.upn ?? 'demo'}`} />;
+}
+
+function App({ authKey }: { authKey: string }) {
   const route = useRoute();
   const [who, setWho] = useState<Who | null>(null);
   const [q, setQ] = useState('');
-  useEffect(() => { api<Who>('whoami').then((w) => { setWho(w); setZone(w.site.zone); }); }, []);
+  useEffect(() => { api<Who>('whoami').then((w) => { setWho(w); setZone(w.site.zone); }); }, [authKey]);
   const [, top, a, b] = route.split('/');
   const page = (() => {
     switch (top) {
@@ -55,7 +68,7 @@ function App() {
   return (
     <div className="shell">
       <aside className="side" aria-label="Main navigation">
-        <div className="brand"><div className="wordmark">DSV</div><div className="product">Security Operations</div><div className="pilot">Internal pilot</div></div>
+        <div className="brand"><BrandMark width={104} /><div className="product">Security Operations</div><div className="pilot">Internal pilot</div></div>
         <nav>{NAV.map(([href, label]) => <a key={href} href={`#${href}`} className={activeTop === href.slice(1) ? 'active' : ''} aria-current={activeTop === href.slice(1) ? 'page' : undefined}>{label}</a>)}</nav>
         <div className="side-foot">
           {who && <>
@@ -80,4 +93,4 @@ function App() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><Gate /></StrictMode>);

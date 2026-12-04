@@ -1,6 +1,57 @@
 import { useState } from 'react';
 import { api, fmt } from '../api';
 import { Card, Chip, ErrorBox, SHIFT_LABEL, Toast, useLoad } from '../components/ui';
+import type { AuthInfo } from './Connect';
+
+const CHECK_TONE: Record<string, 'ok' | 'warn' | 'bad' | 'muted'> = { ok: 'ok', warn: 'warn', fail: 'bad', unknown: 'muted' };
+const CHECK_WORD: Record<string, string> = { ok: 'OK', warn: 'Attention', fail: 'Problem', unknown: 'Not checked' };
+
+function AccountCard({ onToast }: { onToast: (m: string) => void }) {
+  const { data: a, reload } = useLoad<AuthInfo>(() => api('auth.status'), []);
+  const [checks, setChecks] = useState<any[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (!a || a.environment !== 'dsv') return null;
+  const st = a.status;
+  const act = async (k: string, fn: () => Promise<any>, ok?: (r: any) => string) => { setBusy(k); try { const r = await fn(); if (ok) onToast(ok(r)); return r; } catch (e) { onToast((e as Error).message); } finally { setBusy(null); reload(); } };
+  return (
+    <Card title="Microsoft 365 account" actions={<>
+      <button className="btn-ghost" disabled={!!busy} onClick={() => act('t', () => api('auth.test'), () => 'Checks finished').then((r) => r && setChecks(r.checks))}>{busy === 't' ? 'Testing…' : 'Test access'}</button>
+      <button className="btn-ghost" disabled={!!busy || !st.user?.roles.includes('manager')} onClick={() => act('s', () => api('auth.syncNow'), (r) => `Synced: ${r.sync.ingested} new, ${r.sync.duplicates} already known${r.sync.ok ? '' : ' — sync failed: ' + r.sync.errors[0]}`)}>{busy === 's' ? 'Syncing…' : 'Sync now'}</button>
+      <button className="btn-ghost" disabled={!!busy} onClick={() => act('d', () => api('auth.disconnect'), () => 'Disconnected — cached DSV records are locked until you sign in again')}>Disconnect</button>
+    </>}>
+      <dl className="dl">
+        <dt>Signed in as</dt><dd>{st.user ? <>{st.user.name} ({st.user.upn}) <Chip tone="ok">{st.user.roles.join(' · ')}</Chip></> : 'Not signed in'}</dd>
+        <dt>Organisation (tenant)</dt><dd className="mono">{st.tenantId ?? '—'} <span className="muted">pinned</span></dd>
+        <dt>Last verified</dt><dd>{fmt(st.lastVerifiedUtc)} {st.online === false && <Chip tone="warn">offline</Chip>}</dd>
+        <dt>Offline access until</dt><dd>{fmt(st.offlineUntilUtc)} <span className="small muted">(cached records lock after this until you sign in again)</span></dd>
+        <dt>Sign-in storage</dt><dd>{st.persistent ? 'Protected by the operating system' : 'Not persisted (no secure storage on this computer)'}</dd>
+      </dl>
+      {st.message && <p className="alert alert-warn small">{st.message}</p>}
+      {checks && <div style={{ marginTop: 10 }}>{checks.map((c) => <div className="checkrow" key={c.id}><b>{c.label}</b><span><Chip tone={CHECK_TONE[c.state]}>{CHECK_WORD[c.state]}</Chip></span><span>{c.detail}{c.fix && <div className="small muted">What to do: {c.fix}</div>}</span></div>)}</div>}
+    </Card>
+  );
+}
+
+function AiCard({ s, save, onToast, reload }: { s: any; save: (p: any, m?: string) => Promise<void>; onToast: (m: string) => void; reload: () => void }) {
+  const d = s.aiDiag;
+  const [busy, setBusy] = useState<string | null>(null);
+  const run = async (k: string, fn: () => Promise<any>, ok: (r: any) => string) => { setBusy(k); try { onToast(ok(await fn())); } catch (e) { onToast((e as Error).message); } finally { setBusy(null); reload(); } };
+  const tone = d.state === 'ready' ? 'ok' : d.state === 'disabled' ? 'muted' : d.state === 'last_run_fallback' ? 'warn' : 'bad';
+  return (
+    <Card title="Local AI (Ollama)" actions={<>
+      <button className="btn-ghost" disabled={!!busy} onClick={() => run('c', () => api('aiCheck'), () => 'Checked again')}>Check again</button>
+      <button className="btn-ghost" disabled={!!busy || d.state === 'disabled' || d.state === 'not_installed'} onClick={() => run('t', () => api('aiTest'), (r) => r.mode === 'ollama' ? `Local AI worked (${(r.millis / 1000).toFixed(1)} s, ${r.model?.name})` : `Factual template used: ${r.fallbackReason ?? 'AI off'}`)}>{busy === 't' ? 'Testing…' : 'Test now'}</button>
+    </>}>
+      <p><Chip tone={tone as any}>{d.state.replace(/_/g, ' ')}</Chip> {d.headline}</p>
+      {d.steps.map((x: string, i: number) => <p key={i} className="small">• {x}</p>)}
+      <dl className="dl small"><dt>Active model</dt><dd>{d.activeModel ?? 'none'}{d.digest ? ` @ ${String(d.digest).slice(0, 12)}` : ''}</dd><dt>Runtime</dt><dd>{d.version ? `Ollama ${d.version}, loopback only` : 'not responding'}</dd><dt>Last briefing</dt><dd>{d.lastRun ? `${d.lastRun.mode === 'ollama' ? 'Local AI wording' : 'Factual template'}${d.lastRun.fallbackReason ? ' — ' + d.lastRun.fallbackReason : ''}` : 'none yet'}</dd></dl>
+      <label className="chk"><input type="checkbox" checked={s.app.ai.enabled} onChange={(e) => save({ aiEnabled: e.target.checked })} /> Use the local Ollama model to phrase highlights (facts, counts and links always come from code)</label>
+      <label className="field">Approved model<select value={s.app.ai.model} onChange={(e) => save({ aiModel: e.target.value })}>{s.app.ai.approvedModels.map((m: string) => <option key={m}>{m}</option>)}</select></label>
+      {d.state === 'model_missing' && <button disabled={!!busy} onClick={() => run('p', () => api('aiPull'), () => 'Model downloaded')}>{busy === 'p' ? 'Downloading… (a few minutes)' : 'Download approved model'}</button>}
+      <p className="small muted">Endpoint {s.app.ai.baseUrl} (loopback only; remote and cloud models are refused). A model problem never delays alerts or the scheduled briefing.</p>
+    </Card>
+  );
+}
 
 const WD = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -18,6 +69,8 @@ export function Setup() {
     <div className="page">
       <div className="page-h"><div><h1>Setup &amp; health</h1><p className="sub">Environment <b>{s.environment === 'demo' ? 'DEMO (synthetic)' : 'DSV'}</b> · data folder <code>{s.dataDir}</code></p></div>
         <div className="actions"><button className="btn-ghost" onClick={() => api('switchEnvironment', { env: s.environment === 'demo' ? 'dsv' : 'demo' })}>Switch to {s.environment === 'demo' ? 'DSV' : 'demo'} environment (restarts)</button></div></div>
+
+      <AccountCard onToast={setToast} />
 
       <div className="grid-2">
         <Card title="Connection status">
@@ -52,11 +105,7 @@ export function Setup() {
       </Card>
 
       <div className="grid-2">
-        <Card title="Local AI (optional)">
-          <label className="chk"><input type="checkbox" checked={s.app.ai.enabled} onChange={(e) => save({ aiEnabled: e.target.checked })} /> Use the local Ollama model to phrase highlights (facts, counts and links always come from code)</label>
-          <label className="field">Approved model<select value={s.app.ai.model} onChange={(e) => save({ aiModel: e.target.value })}>{s.app.ai.approvedModels.map((m: string) => <option key={m}>{m}</option>)}</select></label>
-          <p className="small muted">Endpoint {s.app.ai.baseUrl} (loopback only; remote and cloud models are refused). Run Ollama with OLLAMA_NO_CLOUD=1. See docs/OLLAMA.md.</p>
-        </Card>
+        <AiCard s={s} save={save} onToast={setToast} reload={reload} />
         <Card title={s.environment === 'demo' ? 'Demo controls' : 'Data import (approved dry-run path)'}>
           <button onClick={() => api('importFile').then((x) => !x.cancelled && setToast(`Imported ${x.ingested}, duplicates ${x.duplicates}, errors ${x.errors.length}`)).catch((e) => setToast(e.message))}>Import CSV/JSON export…</button>
           {s.environment === 'demo' && <>

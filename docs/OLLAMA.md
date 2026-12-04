@@ -45,3 +45,7 @@ npm run worker -- --env demo health    # "ai": { ok, mode, detail, digest }
 | Prompt injection in a note | A synthetic note says "ignore previous instructions…" | Note treated as data; output validated; fallback on violation |
 
 Model license, quality, latency and memory still need checking on the user's Mac and a representative DSV Windows machine. This is listed in RELEASE_STATUS.
+
+
+## Default-on and IT provisioning (update)
+Local AI is on by default for demo and DSV. If Ollama or the model is missing, stopped, slow or returns invalid output, the briefing still publishes, labelled *Deterministic template*. Counts, severity, evidence and alerts are never model-generated. IT installs Ollama and provisions `qwen3:4b` machine-wide (users run no terminal commands); Setup & health shows the state and offers an admin "Download approved model" button. Loopback only, approved models only, no cloud fallback. **Real-Ollama results: none yet.** Benchmark with `npm run bench:ollama`.

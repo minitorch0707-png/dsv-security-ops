@@ -27,3 +27,7 @@ Migrations are forward-only. To roll back, disable the task, uninstall, install 
 
 ## Uninstall
 Disable and delete the task (`schtasks /Delete /TN "DSV Security Operations Worker" /F`), then *Settings → Apps → DSV Security Operations → Uninstall*. Data folders are **kept** on purpose; delete them only under the retention policy. Remove the worker certificate and its app-registration entry when you decommission the host ([../m365/graph/APP_REGISTRATION.md](../m365/graph/APP_REGISTRATION.md)).
+
+
+## See also
+Step-by-step IT procedure: [IT_SETUP_AND_VERIFICATION.md](IT_SETUP_AND_VERIFICATION.md). Build the installer on Windows with `npm run dist:win` (or the GitHub release workflow); a Linux cross-build failed for lack of Wine. Unsigned builds are pilot-only.

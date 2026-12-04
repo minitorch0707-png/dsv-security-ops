@@ -15,44 +15,35 @@ import type { GraphConfig } from '../../worker/runtime';
 import { sharePointItemToEnvelope } from '../import/import';
 import type { IntakeEnvelope } from '../../core/types';
 import type { LeaseStore } from '../../store/state';
+import { buildClientAssertion, windowsStoreSigner, type CertSigner } from './worker-cred';
 
 export const GRAPH = 'https://graph.microsoft.com/v1.0';
 export const GRAPH_SCOPE_APP = 'https://graph.microsoft.com/.default';
 
 export type TokenProvider = () => Promise<string>;
 
-/** Unattended worker identity: certificate-backed confidential client, pinned tenant. */
-export async function workerTokenProvider(g: GraphConfig): Promise<TokenProvider> {
-  if (!g.workerClientId || !g.workerCertThumbprint || !g.workerCertPrivateKeyPath) throw new Error('Worker certificate identity is not configured');
+/**
+ * Unattended worker identity: certificate-backed confidential client, pinned tenant.
+ * Windows: non-exportable key in the certificate store (client assertion signed by CNG).
+ * macOS/dev: PEM key path. Never a client secret.
+ */
+export async function workerTokenProvider(g: GraphConfig, deps: { signer?: CertSigner } = {}): Promise<TokenProvider> {
+  if (!g.workerClientId || !g.workerCertThumbprint) throw new Error('Worker certificate identity is not configured');
   if (!/^[0-9a-f-]{36}$/i.test(g.tenantId)) throw new Error('Production requires a pinned tenant GUID');
   const { ConfidentialClientApplication } = await import('@azure/msal-node');
-  const privateKey = fs.readFileSync(g.workerCertPrivateKeyPath, 'utf8');
-  const cca = new ConfidentialClientApplication({
-    auth: { clientId: g.workerClientId, authority: `https://login.microsoftonline.com/${g.tenantId}`, clientCertificate: { thumbprintSha256: g.workerCertThumbprint, privateKey } },
-  });
+  const authority = `https://login.microsoftonline.com/${g.tenantId}`;
+  let cca: InstanceType<typeof ConfidentialClientApplication>;
+  if (g.workerCertPrivateKeyPath && !deps.signer) {
+    const privateKey = fs.readFileSync(g.workerCertPrivateKeyPath, 'utf8');
+    cca = new ConfidentialClientApplication({ auth: { clientId: g.workerClientId, authority, clientCertificate: { thumbprintSha256: g.workerCertThumbprint, privateKey } } });
+  } else {
+    if (!deps.signer && process.platform !== 'win32') throw new Error('The Windows certificate store is only available on Windows; configure workerCertPrivateKeyPath for macOS testing.');
+    const signer = deps.signer ?? windowsStoreSigner(g.workerCertThumbprint, g.workerCertStore ?? 'LocalMachine');
+    cca = new ConfidentialClientApplication({ auth: { clientId: g.workerClientId, authority, clientAssertion: () => buildClientAssertion({ tenantId: g.tenantId, clientId: g.workerClientId!, signer }) } });
+  }
   return async () => {
     const r = await cca.acquireTokenByClientCredential({ scopes: [GRAPH_SCOPE_APP] });
     if (!r?.accessToken) throw new Error('No token');
-    return r.accessToken;
-  };
-}
-
-/** Desktop pilot: system-browser authorization code + PKCE via MSAL; cache persisted by the caller with OS protection. */
-export async function desktopTokenProvider(g: GraphConfig, openBrowser: (url: string) => Promise<void>, cache: { load(): string | null; save(s: string): void }): Promise<TokenProvider> {
-  const { PublicClientApplication } = await import('@azure/msal-node');
-  const pca = new PublicClientApplication({
-    auth: { clientId: g.clientId, authority: `https://login.microsoftonline.com/${g.tenantId}` },
-    cache: { cachePlugin: { beforeCacheAccess: async (ctx) => { const s = cache.load(); if (s) ctx.tokenCache.deserialize(s); }, afterCacheAccess: async (ctx) => { if (ctx.cacheHasChanged) cache.save(ctx.tokenCache.serialize()); } } },
-  });
-  const scopes = ['https://graph.microsoft.com/Sites.Selected'];
-  return async () => {
-    const accounts = await pca.getTokenCache().getAllAccounts();
-    const acct = accounts.find((a) => a.tenantId === g.tenantId);
-    if (acct) {
-      try { const r = await pca.acquireTokenSilent({ account: acct, scopes }); if (r?.accessToken) return r.accessToken; } catch { /* fall through to interactive */ }
-    }
-    const r = await pca.acquireTokenInteractive({ scopes, openBrowser, successTemplate: 'Signed in. You can close this window and return to DSV Security Operations.' });
-    if (r.tenantId !== g.tenantId) throw new Error('Signed in to an unexpected tenant');
     return r.accessToken;
   };
 }

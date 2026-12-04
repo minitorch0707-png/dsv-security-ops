@@ -27,3 +27,11 @@ Binds to `127.0.0.1` by default. *LAN preview* is a deliberate development optio
 
 ## Repository
 Private. Do not publish source, enable public issues or artifacts, or push to an unapproved remote. CI artifacts are retained for a short time and contain only packaged binaries and checksums.
+
+
+## Sign-in, offline policy and local gating
+- Roles come from Entra app roles (or DSV group IDs) in verified ID-token claims; group overage fails closed. A user with no role gets nothing.
+- The token cache and last-verified time are one blob encrypted with the OS secure store (Electron safeStorage). If it is unavailable nothing is persisted (the Linux basic_text backend counts as unavailable).
+- Cached DSV records stay readable only within `offline.maxCachedHours` (default 72, max 168) of the last successful online verification, then the app locks. Revocation/expiry (interaction_required, invalid_grant) removes access immediately.
+- An unsigned DSV user cannot read cached records or export.
+- Local role gating is enforcement in the app's main process, **not** protection against someone with file access to the machine. Use OS accounts/ACLs and BitLocker/FileVault. The real boundary is SharePoint permissions on the delegated token.

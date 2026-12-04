@@ -36,3 +36,10 @@ npm run dist:mac     # on macOS arm64   → release/DSV-Security-Operations-0.1.
 npm run dist:win     # on Windows x64   → release/DSV-Security-Operations-Setup-0.1.0-x64.exe
 ```
 Release CI writes `SHA256SUMS-*.txt` and `SIGNING-*.txt` beside the artifacts. Artifacts are kept 14 days in the private repository and are never public.
+
+
+## Update: sign-in, worker credential, Ollama default, branding
+
+Added (code + mock tests only, **not live-verified**): Connect to DSV (system-browser PKCE, pinned tenant, role resolution, encrypted token cache, offline window default 72 h / max 168 h, unsigned users refused for every reporting call), IT CLI (`import-profile`, `configure-worker`, `preflight`), Windows cert-store worker credential, briefing upload to SharePoint, Ollama on by default with health diagnosis, DSV logo/navy branding.
+
+The Windows installer cross-build from Linux failed (`spawn wine ENOENT`); no Windows installer exists. The Mac DMG has not been built. See [LIVE_VERIFICATION_LOG.md](LIVE_VERIFICATION_LOG.md) for the full pending list. Nothing here is production-ready until that log shows live evidence.

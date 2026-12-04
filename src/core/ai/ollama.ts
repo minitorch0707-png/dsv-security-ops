@@ -173,3 +173,36 @@ export async function narrate(facts: ReportFacts, snap: ReportSnapshot, cfg: AiC
     return det(`Ollama call failed: ${(e as Error).name === 'AbortError' ? 'timeout' : (e as Error).message}`);
   }
 }
+
+
+// ---------------------------------------------------------------- diagnosis for Setup & Health
+
+export type AiDiagnosis = {
+  state: 'ready' | 'disabled' | 'not_installed' | 'not_running' | 'model_missing' | 'blocked' | 'last_run_fallback';
+  headline: string;
+  /** Plain-language next steps for a manager or DSV IT; no terminal commands required. */
+  steps: string[];
+  activeModel: string | null;
+  digest: string | null;
+  version: string | null;
+  loopbackOnly: true;
+  lastRun: { mode: string; fallbackReason: string | null; at: string | null } | null;
+  /** What the last briefing needed: timeout / incompatible output are distinguished here. */
+  lastRunKind: 'ok' | 'timeout' | 'incompatible' | 'unavailable' | 'none';
+};
+
+export function diagnoseAi(h: AiHealth, cfg: AiConfig, installed: boolean | null, last: { mode: string; fallbackReason?: string | null; at?: string | null } | null): AiDiagnosis {
+  const base = { activeModel: h.ok ? cfg.model : null, digest: h.modelDigest ?? null, version: h.version ?? null, loopbackOnly: true as const, lastRun: last ? { mode: last.mode, fallbackReason: last.fallbackReason ?? null, at: last.at ?? null } : null };
+  const reason = last?.fallbackReason ?? '';
+  const lastRunKind: AiDiagnosis['lastRunKind'] = !last ? 'none' : last.mode === 'ollama' ? 'ok' : /timeout/i.test(reason) ? 'timeout' : /rejected|HTTP/i.test(reason) ? 'incompatible' : reason ? 'unavailable' : 'none';
+  if (h.mode === 'disabled') return { ...base, state: 'disabled', lastRunKind, headline: 'Local AI is switched off. Briefings use the factual template.', steps: ['An administrator can switch Local AI on under Setup & health → Local AI.'] };
+  if (h.mode === 'blocked') return { ...base, state: 'blocked', lastRunKind, headline: 'Local AI is blocked by the safety rules.', steps: [h.detail, 'Only loopback addresses and approved local models are allowed; cloud models are never used. Ask DSV IT to correct the Ollama settings.'] };
+  if (h.mode === 'unavailable') {
+    if (installed === false) return { ...base, state: 'not_installed', lastRunKind, headline: 'Ollama is not installed on this computer. Briefings use the factual template.', steps: ['DSV IT installs the approved Ollama package for this computer (see docs/OLLAMA.md: "IT installation"). Nothing here needs a terminal on the manager\'s side.', 'After it is installed, open Setup & health and choose "Check again".'] };
+    return { ...base, state: 'not_running', lastRunKind, headline: 'Ollama is installed but not running. Briefings use the factual template.', steps: ['Open the Ollama app from the Start menu / Applications folder, or ask DSV IT to start the Ollama service.', 'Then choose "Check again". Reports keep publishing in the meantime.'] };
+  }
+  if (h.mode === 'model_missing') return { ...base, state: 'model_missing', lastRunKind, headline: `The approved model ${cfg.model} is not downloaded. Briefings use the factual template.`, steps: ['An administrator can choose "Download approved model" (Ollama downloads it; internet needed once), or DSV IT can provision it offline (docs/OLLAMA.md).'] };
+  if (lastRunKind === 'timeout') return { ...base, state: 'last_run_fallback', lastRunKind, headline: 'Local AI is ready, but the last briefing timed out and used the factual template.', steps: ['The computer may be too busy or too slow for this model. Close other heavy programs, or ask DSV IT to benchmark a smaller approved model.', 'Facts, counts and alerts are never affected.'] };
+  if (lastRunKind === 'incompatible') return { ...base, state: 'last_run_fallback', lastRunKind, headline: 'Local AI is ready, but its last answer failed the safety checks and the factual template was used.', steps: [`Reason: ${reason}`, 'This protects the report. If it repeats, ask DSV IT to review the model choice.'] };
+  return { ...base, state: 'ready', lastRunKind, headline: `Local AI is ready: ${cfg.model} on this computer only.`, steps: [] };
+}

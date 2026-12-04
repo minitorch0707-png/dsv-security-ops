@@ -60,3 +60,9 @@ Development continues on synthetic data and configurable defaults until each ite
 - [ ] Windows installer: install, launch, upgrade keeping data, uninstall (on real Windows or an approved VM).
 - [ ] Second manager reaches the briefing library from Microsoft 365.
 - [ ] Guard escalation fallback validated separately.
+
+
+## Additions
+- B1: DSV approves the app icon/brand treatment (white mark on navy is a pilot) and confirms palette/typography in the Brand Portal.
+- Fill `m365/graph/deployment-profile.example.json` (no secrets) and validate with `import-profile --dry-run`.
+- Run the acceptance table in IT_SETUP_AND_VERIFICATION.md and record in LIVE_VERIFICATION_LOG.md.

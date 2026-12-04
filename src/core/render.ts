@@ -1,3 +1,4 @@
+import { logoBlock } from './brand';
 import { DateTime } from 'luxon';
 import { checkByKey } from './form-schema';
 import type { Highlight, ReportFacts, ReportSnapshot } from './report';
@@ -43,8 +44,8 @@ export function renderBriefingHtml(snap: ReportSnapshot, facts: ReportFacts, hig
 body { font: 10.5px/1.35 "Segoe UI", -apple-system, Helvetica, Arial, sans-serif; color: #111; margin: 0; }
 .page { max-width: 7.6in; margin: 0 auto; }
 h1 { font-size: 16px; margin: 0; letter-spacing: .2px; }
-h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; color: #002664; border-bottom: 2px solid #002664; padding-bottom: 2px; margin: 10px 0 5px; }
-.wordmark { font-weight: 800; color: #002664; letter-spacing: 1px; }
+h2 { font-size: 11.5px; text-transform: uppercase; letter-spacing: .6px; color: #0B2967; border-bottom: 2px solid #0B2967; padding-bottom: 2px; margin: 10px 0 5px; }
+.wordmark { font-weight: 800; color: #0B2967; letter-spacing: 1px; }
 .hdr { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 1px solid #999; padding-bottom: 6px; }
 .meta { font-size: 9.5px; color: #333; text-align: right; }
 .pill { display: inline-block; border: 1px solid #333; border-radius: 3px; padding: 0 4px; font-size: 9px; font-weight: 700; }
@@ -54,11 +55,11 @@ table { border-collapse: collapse; width: 100%; } th, td { border-bottom: 1px so
 th { font-size: 9px; text-transform: uppercase; color: #444; }
 .kpis { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 4px; }
 .kpi { border: 1px solid #ccc; padding: 3px 5px; } .kpi b { display: block; font-size: 15px; } .kpi span { font-size: 9px; color: #333; }
-.muted { color: #555; } a { color: #002664; }
+.muted { color: #555; } a { color: #0B2967; }
 .sev-urgent { font-weight: 800; } .foot { margin-top: 8px; font-size: 8.5px; color: #555; border-top: 1px solid #ccc; padding-top: 3px; }
 </style></head><body><div class="page">
-<div class="hdr"><div><div class="wordmark">DSV · SECURITY OPERATIONS</div><h1>${snap.cadence === 'weekly' ? 'Weekly security shift briefing' : 'Daily executive snapshot'}</h1>
-<div>${esc(snap.siteName)} · ${snap.cadence === 'weekly' ? 'Week' : 'Day'} ${esc(fmtDate(snap.periodStart))}${snap.cadence === 'weekly' ? ` – ${esc(fmtDate(snap.periodEnd))}` : ''}</div></div>
+<div class="hdr"><div style="display:flex;align-items:center;gap:6px">${logoBlock('blue', 64)}<div><div class="wordmark">SECURITY OPERATIONS</div><h1>${snap.cadence === 'weekly' ? 'Weekly security shift briefing' : 'Daily executive snapshot'}</h1>
+<div>${esc(snap.siteName)} · ${snap.cadence === 'weekly' ? 'Week' : 'Day'} ${esc(fmtDate(snap.periodStart))}${snap.cadence === 'weekly' ? ` – ${esc(fmtDate(snap.periodEnd))}` : ''}</div></div></div>
 <div class="meta"><div><b>${esc(snap.summaryId)}</b> · revision ${meta.revision} · <span class="pill">${esc(badge)}</span></div>
 <div>Generated ${esc(fmtLocal(meta.generatedAtUtc, z))} · data cutoff ${esc(fmtLocal(snap.cutoffUtc, z))}</div>
 <div>Last sync ${esc(fmtLocal(snap.sync.lastSuccessUtc, z))} (${esc(snap.sync.source)}) · ${esc(stateLabel)}</div>

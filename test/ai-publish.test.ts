@@ -179,3 +179,34 @@ describe('publication', () => {
     expect(csvCell('normal')).toBe('"normal"');
   });
 });
+
+describe('AI diagnosis for Setup & health', () => {
+  const cfg2 = { ...DEFAULT_AI_CONFIG, enabled: true };
+  const h = (mode: any, extra: any = {}) => ({ ok: mode === 'ready', mode, detail: 'd', ...extra });
+  it('distinguishes not installed, not running, missing model, blocked and disabled with plain next steps', async () => {
+    const { diagnoseAi } = await import('../src/core/ai/ollama');
+    expect(diagnoseAi(h('unavailable'), cfg2, false, null)).toMatchObject({ state: 'not_installed' });
+    expect(diagnoseAi(h('unavailable'), cfg2, true, null)).toMatchObject({ state: 'not_running' });
+    expect(diagnoseAi(h('unavailable'), cfg2, null, null).state).toBe('not_running');
+    expect(diagnoseAi(h('model_missing'), cfg2, true, null)).toMatchObject({ state: 'model_missing' });
+    expect(diagnoseAi(h('blocked'), cfg2, true, null)).toMatchObject({ state: 'blocked' });
+    expect(diagnoseAi(h('disabled'), { ...cfg2, enabled: false }, true, null)).toMatchObject({ state: 'disabled' });
+    for (const s of ['unavailable', 'model_missing', 'blocked']) for (const step of diagnoseAi(h(s), cfg2, true, null).steps) expect(step).not.toMatch(/\bnpm\b|terminal command/i);
+  });
+  it('reports a ready runtime whose last briefing timed out or was rejected, with the active model', async () => {
+    const { diagnoseAi } = await import('../src/core/ai/ollama');
+    const ready = h('ready', { version: '0.12.0', modelDigest: 'sha256:abcdef0123456789' });
+    expect(diagnoseAi(ready, cfg2, true, { mode: 'ollama' })).toMatchObject({ state: 'ready', activeModel: 'qwen3:4b', lastRunKind: 'ok' });
+    expect(diagnoseAi(ready, cfg2, true, { mode: 'deterministic', fallbackReason: 'Ollama call failed: timeout' })).toMatchObject({ state: 'last_run_fallback', lastRunKind: 'timeout' });
+    expect(diagnoseAi(ready, cfg2, true, { mode: 'deterministic', fallbackReason: 'Model output rejected: item 0 introduces number 5' })).toMatchObject({ state: 'last_run_fallback', lastRunKind: 'incompatible' });
+  });
+  it('a stopped Ollama never blocks publication: the scheduled briefing publishes labelled deterministic', async () => {
+    const db = seeded();
+    const down = async () => { throw Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:11434'), { name: 'Error' }); };
+    const r: any = await publishPeriod(db, cfg, { cadence: 'weekly', periodStart: EXAMPLE_WEEK, environment: 'demo', trigger: 'scheduled', actor: 'w', ai, fetchFn: down as any, leases: new SqliteLeaseStore(db), holder: 'h', now: () => '2026-11-30T19:00:00.000Z' });
+    expect(r.status).toBe('published'); expect(r.mode).toBe('deterministic');
+    expect(r.html).toMatch(/deterministic template/i);
+    const row = db.prepare('SELECT narrative_json FROM publications').get() as any;
+    expect(JSON.parse(row.narrative_json).fallbackReason).toMatch(/not reachable/);
+  });
+});
