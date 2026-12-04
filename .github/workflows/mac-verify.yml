@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 40
     env:
       FEED_TOKEN: ci-feed-token-0123456789abcdef0123456789
