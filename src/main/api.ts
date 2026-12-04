@@ -28,6 +28,7 @@ import { checkBaseUrl, normalizeBaseUrl, pairRelay, testRelay } from '../adapter
 import os from 'node:os';
 import { getLive } from '../store/live';
 import { getJson, setJson } from '../store/state';
+import { formsFolder, saveFormFiles } from '../worker/formFiles';
 import { APP_VERSION } from '../worker/runtime';
 import { reconcileNotification } from '../adapters/notify/outbox';
 import fs from 'node:fs';
@@ -244,7 +245,7 @@ def('setup', 'viewer', async (rt, _p, _u, host) => {
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
     counts: (() => { const c = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c); const im = rt.db.prepare("SELECT COUNT(*) c, MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as Row; return { records: c, imports: Number(im.c), lastImportUtc: im.m ?? null }; })(),
     lastRecordUtc: ((rt.db.prepare('SELECT MAX(received_at_utc) m FROM intake_records').get() as Row).m as string | null) ?? null,
-    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), archive: archiveState(rt), outputFolder: rt.app.output?.folder || rt.defaultOutputDir || null, lastAiSuccess: lastAiSuccess(rt), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
+    ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), archive: archiveState(rt), outputFolder: rt.app.output?.folder || rt.defaultOutputDir || null, formsFolder: formsFolder(rt), formFilesCount: Number((rt.db.prepare('SELECT COUNT(*) c FROM form_files').get() as Row).c), formsTotal: Number((rt.db.prepare('SELECT COUNT(*) c FROM shift_reports').get() as Row).c), lastAiSuccess: lastAiSuccess(rt), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
   };
@@ -336,10 +337,20 @@ function pairingHelp(msg: string): string {
 def('chooseOutputFolder', 'admin', async (rt, _p, user, host) => {
   const d = await host.pickFolder?.();
   if (!d) return { folder: rt.app.output.folder || rt.defaultOutputDir || null, cancelled: true };
-  const a = structuredClone(rt.app); a.output = { folder: d }; rt.saveApp(a, user.upn);
+  const a = structuredClone(rt.app); a.output = { ...a.output, folder: d }; rt.saveApp(a, user.upn);
   return { folder: d };
 });
 def('openOutputFolder', 'viewer', async (rt, _p, _u, host) => { const d = rt.app.output.folder || rt.defaultOutputDir; if (!d) throw new Error('No folder configured.'); fs.mkdirSync(d, { recursive: true }); await host.openPath?.(d); return { ok: true }; });
+def('chooseFormsFolder', 'admin', async (rt, _p, user, host) => {
+  const d = await host.pickFolder?.();
+  if (!d) return { folder: formsFolder(rt), cancelled: true };
+  const a = structuredClone(rt.app); a.output = { ...a.output, formsFolder: d }; rt.saveApp(a, user.upn);
+  // Write every form into the new folder too, so it is complete on its own.
+  rt.db.exec('DELETE FROM form_files');
+  void saveFormFiles(rt, { limit: 500 });
+  return { folder: d };
+});
+def('openFormsFolder', 'viewer', async (rt, _p, _u, host) => { const d = formsFolder(rt); if (!d) throw new Error('No folder configured.'); fs.mkdirSync(d, { recursive: true }); await host.openPath?.(d); return { ok: true }; });
 def('relayTest', 'admin', async (rt, p, _u, host) => {
   const base = str(p.baseUrl ?? rt.app.relay.baseUrl, 300);
   const token = typeof p.token === 'string' && p.token.trim() ? p.token.trim() : rt.relayToken();

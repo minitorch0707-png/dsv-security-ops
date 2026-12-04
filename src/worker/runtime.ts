@@ -23,7 +23,7 @@ export type AppConfig = {
   forms: { formLabel: string; exportTimeZone: string };
   intake: { formUrl: string; demoPort: number; lanPreview: boolean; postLabel: string };
   /** Final weekly briefings (HTML + PDF) are copied here automatically at the cutoff. Empty = <Documents>/DSV Weekly Briefings. */
-  output: { folder: string };
+  output: { folder: string; formsFolder?: string };
   linkBase: string;
 };
 
@@ -69,6 +69,8 @@ export type Runtime = {
   pdf?: (html: string) => Promise<Buffer>;
   /** Default folder for final weekly files when app.output.folder is empty (Electron sets <Documents>/DSV Weekly Briefings). */
   defaultOutputDir?: string;
+  /** Default audit folder for every submitted form (Electron sets <Documents>/DSV Shift Forms). */
+  defaultFormsDir?: string;
   saveSite(cfg: SiteConfig, actor: string): void;
   saveApp(cfg: AppConfig, actor: string): void;
   close(): void;

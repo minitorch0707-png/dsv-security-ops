@@ -71,6 +71,7 @@ function runBackground() {
       if (fromStore && !process.env.DSV_RELAY_TOKEN) rt.relayToken = () => fromStore;
       rt.pdf = pdfFromHtml;
       rt.defaultOutputDir = path.join(app.getPath('documents'), 'DSV Weekly Briefings');
+      rt.defaultFormsDir = path.join(app.getPath('documents'), rt.env === 'demo' ? 'DSV Shift Forms (demo)' : 'DSV Shift Forms');
       const bg = backgroundService(process.execPath);
       // Windows GUI-subsystem executables have no console, so every result is also appended to a log file in the data folder.
       const emit = (o: unknown) => { const line = JSON.stringify(o); console.log(line); fs.appendFileSync(path.join(rt.dir, 'headless-log.jsonl'), line + '\n'); };
@@ -141,6 +142,7 @@ function bootDesktop() {
     rt.relayToken = () => process.env.DSV_RELAY_TOKEN || ts.get();
     rt.pdf = pdfFromHtml;
     rt.defaultOutputDir = path.join(app.getPath('documents'), 'DSV Weekly Briefings');
+    rt.defaultFormsDir = path.join(app.getPath('documents'), rt.env === 'demo' ? 'DSV Shift Forms (demo)' : 'DSV Shift Forms');
     void stored;
 
     const localUser: User = env === 'demo'

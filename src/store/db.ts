@@ -215,6 +215,20 @@ CREATE TABLE legacy_bundles (
 );
 `,
   },
+  {
+    id: 2,
+    name: 'audit_form_files',
+    sql: `
+-- Which shift forms have been written to the audit folder (PDF + JSON), and at which revision.
+CREATE TABLE form_files (
+  report_id TEXT PRIMARY KEY REFERENCES shift_reports(id),
+  revision INTEGER NOT NULL,
+  pdf_path TEXT,
+  json_path TEXT NOT NULL,
+  saved_at_utc TEXT NOT NULL
+);
+`,
+  },
 ];
 
 export function openDb(file: string): DB {

@@ -150,6 +150,12 @@ export function Setup() {
           <p className="mono small">{s.outputFolder ?? '—'}</p>
           <button className="btn-ghost" onClick={() => api('chooseOutputFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openOutputFolder').catch((e) => setToast(e.message))}>Open folder</button>
         </Card>
+        <Card title="Audit folder: every form submitted">
+          <p className="small">Every form a guard submits is saved here automatically as a dated PDF and a JSON file with all of its answers, sorted by year and month. For an audit, open or copy this folder. Nothing is ever deleted; a corrected form is saved next to the original.</p>
+          <p className="mono small">{s.formsFolder ?? '—'}</p>
+          <p className="small muted">{s.formFilesCount ?? 0} of {s.formsTotal ?? 0} forms saved{(s.formsTotal ?? 0) > (s.formFilesCount ?? 0) ? ' (the rest are saved within a few minutes)' : ''}.</p>
+          <button className="btn-ghost" onClick={() => api('chooseFormsFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openFormsFolder').catch((e) => setToast(e.message))}>Open folder</button>
+        </Card>
       </div>
 
       <details className="advanced"><summary className="small">Advanced: shifts used to spot a missing form</summary>

@@ -11,6 +11,7 @@ import { evaluateCoverageExceptions, goLiveDate } from '../store/snapshot';
 import { latestPublication, publishPeriod, scheduledRunUtc, type PublishResult } from '../store/publish';
 import { getHeartbeat, getSync, setHeartbeat, setSync, type Heartbeat } from '../store/state';
 import { APP_VERSION, type Runtime } from './runtime';
+import { saveFormFiles, type FormFilesResult } from './formFiles';
 
 export type SyncOutcome = { ok: boolean; source: string; ingested: number; duplicates: number; errors: string[] };
 
@@ -72,7 +73,7 @@ export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: n
 
 export type CycleReport = {
   startedUtc: string; finishedUtc: string; sync: SyncOutcome; coverage: { created: number; resolved: number }; reminders: number;
-  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[];
+  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult;
 };
 
 /**
@@ -113,6 +114,10 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
   let liveRebuilt: string[] = [];
   try { liveRebuilt = (await refreshLive(rt.db, rt.site, { environment: rt.env, ai: { ...rt.app.ai, enabled: false }, now })).rebuilt; } catch (e) { audit(rt.db, now(), 'worker', 'live_refresh_failed', 'briefing', 'live', { error: (e as Error).message }); }
 
+  // Audit folder: every form as a dated PDF + JSON on this computer (bounded per cycle).
+  let formFiles: FormFilesResult | undefined;
+  try { formFiles = await saveFormFiles(rt, { limit: 50 }); } catch (e) { audit(rt.db, now(), 'worker', 'form_files_failed', 'folder', 'forms', { error: (e as Error).message }); }
+
   const publications: CycleReport['publications'] = [];
   // Go-live: never publish periods before the first week that has any intake (no back-filled empty weeks).
   const live = goLiveDate(rt.db, rt.site);
@@ -141,7 +146,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     recovery,
   };
   setHeartbeat(rt.db, hb);
-  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt };
+  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles };
 }
 
 export type Health = {

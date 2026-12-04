@@ -53,7 +53,7 @@ export function recordDetail(db: DB, idOrDisplay: string): RecordDetail | null {
   };
 }
 
-const statusLabel: Record<string, string> = { good: 'Good', issue_found: 'Issue found', not_applicable: 'Not applicable', not_checked: 'Not checked' };
+const statusLabel: Record<string, string> = { good: 'Good', issue_found: 'Deficiency', not_applicable: 'Not applicable', not_checked: 'Not checked' };
 
 /** Print-friendly individual record (escapes all guard text). */
 export function recordPrintHtml(cfg: SiteConfig, d: RecordDetail, env: 'demo' | 'dsv'): string {
