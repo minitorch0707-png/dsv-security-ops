@@ -179,7 +179,7 @@ export function Setup() {
       <ShiftTimes s={s} onToast={setToast} reload={reload} />
 
       <Card title={<>Roster <span className="muted">{r.version}</span> {r.exampleTimes && <Chip tone="warn">EXAMPLE clock times — confirm with DSV</Chip>}</>}>
-        <p className="small">Site time zone <b>{s.site.timeZone}</b> · week starts {WD[s.site.schedule.weekStartsOn]} · {s.weekSlots} expected slots this week · grace: on time from {s.site.grace.earlyAllowanceMinutes} min before start until {s.site.grace.dueAfterStartMinutes} min after · continuity (next 4 weeks): {s.rosterCheck.length === 0 ? <Chip tone="ok">no gaps or overlaps</Chip> : <Chip tone="bad">{s.rosterCheck.length} gap/overlap issue(s)</Chip>}</p>
+        <p className="small">Site time zone <b>{s.site.timeZone}</b> · week starts {WD[s.site.schedule.weekStartsOn]} · {s.weekSlots} expected slots this week · checklists due by the end of each shift · continuity (next 4 weeks): {s.rosterCheck.length === 0 ? <Chip tone="ok">no gaps or overlaps</Chip> : <Chip tone="bad">{s.rosterCheck.length} gap/overlap issue(s)</Chip>}</p>
         <table className="tbl"><thead><tr><th>Shift</th><th>Code</th><th>Starts (local)</th><th>Length</th><th>Start days</th><th>Belongs to</th></tr></thead><tbody>
           {r.shifts.map((x: any) => <tr key={x.type}><td>{SHIFT_LABEL[x.type]}</td><td>{x.code}</td><td>{x.start}</td><td>{x.durationMinutes / 60} h</td><td>{x.startWeekdays.map((d: number) => WD[d]).join(', ')}</td><td>{x.serviceDateOffsetDays ? `next day's service date (+${x.serviceDateOffsetDays})` : 'same day'}</td></tr>)}
         </tbody></table>

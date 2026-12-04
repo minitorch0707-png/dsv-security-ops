@@ -50,9 +50,9 @@ export type RosterVersion = {
 };
 
 export type GraceRules = {
-  /** Minutes before scheduled start a start-of-shift checklist is accepted as on time. */
+  /** Minutes before scheduled start a checklist is accepted as on time. */
   earlyAllowanceMinutes: number;
-  /** Minutes after scheduled start before the checklist is "late"; also when Missing is flagged. */
+  /** Legacy shift-start deadline, retained for previously saved configurations. */
   dueAfterStartMinutes: number;
   /** Submissions more than this long after start are still assigned but flagged for review. */
   reviewIfLaterThanHours: number;

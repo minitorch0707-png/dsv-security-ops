@@ -1,16 +1,28 @@
 /** Phone-friendly guard form served by the relay. Renders the shared schema; no framework, works on any phone browser. */
 import { CONFIRMATION_MESSAGE, CHECK_STATUS_HELP, FORM_DESCRIPTION, FORM_SCHEMA_VERSION, FORM_TITLE, QUESTIONS, SECTIONS } from '../../src/core/form-schema';
 
+const HOSTED_REVISION = 'shift-end-1';
+const hostedQuestions = QUESTIONS.map((q) => q.key === 'submission_type' ? {
+  ...q, choices: q.choices?.map((choice) => choice.code === 'start_checklist' ? { ...choice, label: 'End-of-shift checklist' } : choice),
+} : q.key === 'issue_details' ? {
+  ...q, title: 'What happened?', help: 'For each check shown here, note the location and what you found. If you could not complete a check, explain why here.',
+} : q);
+const hostedSections = SECTIONS.map((section) => section.id === 'B' ? { ...section, title: 'Shift checks' }
+  : section.id === 'C' ? { ...section, title: 'Deficiency follow-up', description: undefined }
+  : section.id === 'C_flag' ? { ...section, title: 'Any other issues to record?' }
+  : section.id === 'D' ? { ...section, description: 'Add a note or follow-up to a shift. An update does not replace the required shift checklist.' }
+  : section);
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export const formHtml = () => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(FORM_TITLE)}</title><link rel="stylesheet" href="/form.css"></head><body>
-<main><header><div class="wm">DSV</div><h1>${esc(FORM_TITLE)}</h1><p class="desc">${esc(FORM_DESCRIPTION)}</p></header>
+<main><header><div class="wm">DSV</div><h1>${esc(FORM_TITLE)}</h1><p class="desc">${esc(FORM_DESCRIPTION.replace('Complete the start-of-shift checklist for the shift you are reporting.', 'Submit this checklist before your shift ends.'))}</p></header>
 <div class="urgent" role="note">URGENT ISSUE? Phone or radio your supervisor RIGHT NOW. This form is read later and is not an alarm.</div>
 <div class="hp" aria-hidden="true"><label>Leave this empty <input id="website" name="website" tabindex="-1" autocomplete="off"></label></div>
-<div id="app" aria-live="polite"><p>Loading…</p></div></main><script src="/form.js"></script></body></html>`;
+<div id="app" aria-live="polite"><p>Loading…</p></div></main><script src="/form.js?v=${HOSTED_REVISION}"></script></body></html>`;
 
-export const schemaJson = () => JSON.stringify({ version: FORM_SCHEMA_VERSION, sections: SECTIONS, questions: QUESTIONS, statusHelp: CHECK_STATUS_HELP, confirmation: CONFIRMATION_MESSAGE });
+export const schemaJson = () => JSON.stringify({ version: FORM_SCHEMA_VERSION, sections: hostedSections, questions: hostedQuestions, statusHelp: CHECK_STATUS_HELP, confirmation: CONFIRMATION_MESSAGE.replace('Managers only see this form after they import the responses.', 'Your response has been sent to the reporting system.') });
 
 export const FORM_CSS = `
 :root{--blue:#0B2967;--ink:#111;--line:#c9ced6;--bg:#f4f6f9;--err:#a40000}
@@ -41,9 +53,10 @@ var S, state={answers:{}, path:['A'], idx:0, submissionId:null};
 var app=document.getElementById('app');
 function el(t,a,c){var e=document.createElement(t);if(a)for(var k in a){if(k==='text')e.textContent=a[k];else e.setAttribute(k,a[k]);}(c||[]).forEach(function(x){if(x)e.appendChild(x)});return e}
 function uuid(){return (crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,function(c){var r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)}))}
-function sectionPath(t,h){if(t==='shift_update')return['A','D','Z'];if(t==='correction')return['A','E','Z'];if(t==='start_checklist')return h==='yes'?['A','B','C_flag','C','Z']:['A','B','C_flag','Z'];return['A']}
+function flagged(){return S.questions.filter(function(q){return q.key.indexOf('check.')===0&&(state.answers[q.key]==='issue_found'||state.answers[q.key]==='not_checked')})}
+function sectionPath(t,h){if(t==='shift_update')return['A','D','Z'];if(t==='correction')return['A','E','Z'];if(t==='start_checklist')return flagged().length?['A','B','C','Z']:h==='yes'?['A','B','C_flag','C','Z']:['A','B','C_flag','Z'];return['A']}
 function visible(q){if(!q.showIf)return true;return q.showIf.in.indexOf(state.answers[q.showIf.key])>=0}
-function qs(sec){return S.questions.filter(function(q){return q.section===sec&&visible(q)})}
+function qs(sec){var hasDeficiencies=sec==='C'&&flagged().length>0;return S.questions.filter(function(q){return q.section===sec&&visible(q)&&(!hasDeficiencies||['affected_checks','skipped_explanation'].indexOf(q.key)<0)})}
 function render(){
   app.innerHTML='';
   var secId=state.path[state.idx];var sec=S.sections.filter(function(s){return s.id===secId})[0];
@@ -51,6 +64,7 @@ function render(){
   var box=el('section',{'aria-labelledby':'h-'+secId},[el('h2',{id:'h-'+secId,text:sec.title})]);
   if(sec.description)box.appendChild(el('p',{class:'help',text:sec.description}));
   if(secId==='A'&&S.suggest){box.appendChild(el('div',{class:'suggest',text:'Suggested from the roster and the current time: '+label('shift_type',S.suggest.shift_type)+' that started '+S.suggest.shift_start_date+'. Change it if you are reporting a different shift.'}))}
+  if(secId==='C'&&flagged().length){box.appendChild(el('p',{class:'suggest',text:'Follow-up for: '+flagged().map(function(q){return q.title}).join(', ')}))}
   qs(secId).forEach(function(q){box.appendChild(renderQ(q))});
   app.appendChild(box);
   var nav=el('div',{class:'nav'});
@@ -91,13 +105,11 @@ function validate(sec){
     else if(!empty&&q.format==='time_hhmm'&&!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(v))msg='Use 24-hour HH:MM, or leave blank.';
     else if(!empty&&q.format==='local_datetime'&&!/^\\d{4}-\\d{2}-\\d{2} ([01]\\d|2[0-3]):[0-5]\\d$/.test(v))msg='Use YYYY-MM-DD HH:MM, or leave blank.';
     e.textContent=msg;w.classList.toggle('invalid',!!msg);if(msg){ok=false;if(!first)first=w}});
-  if(sec==='C_flag'&&state.answers.has_issue==='no'){var bad=S.questions.filter(function(q){return q.section==='B'&&(state.answers[q.key]==='issue_found'||state.answers[q.key]==='not_checked')});
-    if(bad.length&&!confirm('You marked '+bad.length+' check(s) as Issue found or Not checked. Choose "Yes" to record details. Continue with "No" anyway? (Managers will still see the issue.)')){ok=false}}
   if(first)first.scrollIntoView({block:'center'});
   return ok;
 }
-function recompute(){var p=sectionPath(state.answers.submission_type,state.answers.has_issue);var cur=state.path[state.idx];state.path=p;state.idx=Math.max(0,p.indexOf(cur))}
-function payload(){var keep={};var secs=state.path;S.questions.forEach(function(q){if(secs.indexOf(q.section)>=0&&visible(q)&&state.answers[q.key]!==undefined){var v=state.answers[q.key];keep[q.key]=Array.isArray(v)?JSON.stringify(v):v}});return keep}
+function recompute(){var cur=state.path[state.idx];if(cur==='B'&&!flagged().length){delete state.answers.has_issue;delete state.answers.affected_checks}var p=sectionPath(state.answers.submission_type,state.answers.has_issue);state.path=p;state.idx=Math.max(0,p.indexOf(cur))}
+function payload(){var keep={};var secs=state.path;S.questions.forEach(function(q){if(secs.indexOf(q.section)>=0&&visible(q)&&state.answers[q.key]!==undefined){var v=state.answers[q.key];keep[q.key]=Array.isArray(v)?JSON.stringify(v):v}});var bad=flagged();if(state.answers.submission_type==='start_checklist'&&bad.length){keep.has_issue='yes';keep.affected_checks=JSON.stringify(bad.map(function(q){return q.key.slice(6)}));if(bad.some(function(q){return state.answers[q.key]==='not_checked'}))keep.skipped_explanation=keep.issue_details}return keep}
 function submit(btn){
   if(!state.submissionId)state.submissionId=uuid();
   btn.disabled=true;btn.textContent='Submitting…';
@@ -114,7 +126,7 @@ function done(r){
   var again=el('button',{type:'button',text:'Start another entry'});again.onclick=function(){state.answers={};state.path=['A'];state.idx=0;state.submissionId=null;render()};
   s.appendChild(again);app.appendChild(s);
 }
-fetch('/schema.json').then(function(r){return r.json()}).then(function(j){S=j;
+fetch('/schema.json?v=shift-end-1').then(function(r){return r.json()}).then(function(j){S=j;
   var d=new Date(),p=function(n){return (n<10?'0':'')+n};state.answers.shift_start_date=d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());render()}).catch(function(){app.textContent='Could not load the form. Check your connection and reload.'});
 })();
 `;

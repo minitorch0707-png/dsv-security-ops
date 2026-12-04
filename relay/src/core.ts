@@ -57,6 +57,9 @@ export function validateAnswers(a: Record<string, string>): string | null {
     } else if ((q.type === 'choice' || q.type === 'attest') && !q.choices!.some((c) => c.code === v)) return `Invalid choice for ${k}`;
     else if (q.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return `Invalid date for ${k}`;
   }
+  if (a.submission_type === 'start_checklist' && QUESTIONS.some((q) => q.key.startsWith('check.') && ['issue_found', 'not_checked'].includes(a[q.key])) && a.has_issue !== 'yes') {
+    return 'Complete the deficiency follow-up for the checks that need attention.';
+  }
   const path = sectionPath(a.submission_type as never, a.has_issue);
   for (const q of QUESTIONS) {
     if (!q.required || !path.includes(q.section) || !visible(q, a)) continue;
