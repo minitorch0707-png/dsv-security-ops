@@ -3,11 +3,15 @@ name: mac-verify
 # CI evidence only: not a real phone, not a person at a Mac. LaunchAgent registration is attempted and reported but non-blocking.
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'macos-latest (Apple silicon) or macos-13 (Intel; builds the Apple-silicon installer too and tests the Intel build) when Apple-silicon runners are busy'
+        default: macos-latest
 permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 40
     env:
       FEED_TOKEN: ci-feed-token-0123456789abcdef0123456789
@@ -19,14 +23,16 @@ jobs:
       - run: npm test
       - run: npm run build && npm run relay:build
       - name: Build DMG + zip (unsigned)
-        run: npx electron-builder --mac --arm64 --publish never
+        run: |
+          if [ "$(uname -m)" = arm64 ]; then npx electron-builder --mac --arm64 --publish never; else npx electron-builder --mac --arm64 --x64 --publish never; fi
+          if [ "$(uname -m)" = arm64 ]; then echo "APP_DIR=release/mac-arm64" >> $GITHUB_ENV; else echo "APP_DIR=release/mac" >> $GITHUB_ENV; fi
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
       - name: Checksums
         run: cd release && shasum -a 256 *.dmg *.zip | tee SHA256SUMS-mac.txt
       - name: Headless run of the built app against a local relay
         timeout-minutes: 8
         run: |
-          APP="release/mac-arm64/DSV Security Operations.app"
+          APP="$APP_DIR/DSV Security Operations.app"
           xattr -cr "$APP"; codesign --force --deep --sign - "$APP"
           PORT=4791 HOST=127.0.0.1 RELAY_DB="$RUNNER_TEMP/r.sqlite" node dist/relay.cjs & sleep 2
           cat > submit.mjs <<'JS'
@@ -45,7 +51,7 @@ jobs:
         run: |
           npm i --no-save --no-audit --no-fund playwright@1
           npm run walkthrough:build
-          APP_EXE="$PWD/release/mac-arm64/DSV Security Operations.app/Contents/MacOS/DSV Security Operations" node test/e2e/walkthrough.e2e.mjs walkthrough-mac
+          APP_EXE="$PWD/$APP_DIR/DSV Security Operations.app/Contents/MacOS/DSV Security Operations" node test/e2e/walkthrough.e2e.mjs walkthrough-mac
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -56,7 +62,7 @@ jobs:
         timeout-minutes: 8
         continue-on-error: true
         run: |
-          APP="release/mac-arm64/DSV Security Operations.app"
+          APP="$APP_DIR/DSV Security Operations.app"
           "$APP/Contents/MacOS/DSV Security Operations" --install-background --background-status
           launchctl print gui/$(id -u)/com.dsv.shiftbriefings | head -20
           "$APP/Contents/MacOS/DSV Security Operations" --remove-background

@@ -35,7 +35,7 @@ mac:
   gatekeeperAssess: false
   # Signing identity comes from CSC_LINK only when authorized; CI sets CSC_IDENTITY_AUTO_DISCOVERY=false otherwise.
 dmg:
-  artifactName: DSV-Security-Operations-${version}-mac-arm64.dmg
+  artifactName: DSV-Security-Operations-${version}-mac-${arch}.dmg
 win:
   icon: build/icon.png
   target:
