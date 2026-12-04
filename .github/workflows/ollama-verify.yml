@@ -18,7 +18,9 @@ jobs:
       - name: Install Ollama and pull the approved model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done
+          # systemd is not running on the runner: start the server ourselves, loopback only
+          (OLLAMA_HOST=127.0.0.1:11434 nohup ollama serve > ollama-serve.log 2>&1 &)
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
           ollama pull qwen3:4b
           ollama list
       - run: sudo apt-get update && sudo apt-get install -y xvfb poppler-utils
@@ -30,7 +32,7 @@ jobs:
           xvfb-run -a node test/e2e/walkthrough.e2e.mjs walkthrough-ollama
       - name: Did the model actually word the answers?
         if: always()
-        run: node -e "const r=require('./walkthrough-ollama/walkthrough.json'); console.log('briefing:', r.briefingWording); for (const a of r.answers) console.log(a.mode.padEnd(9), '|', a.q, '=>', a.text.slice(0,220));"
+        run: test -f walkthrough-ollama/walkthrough.json && node -e "const r=require('./walkthrough-ollama/walkthrough.json'); console.log('briefing:', r.briefingWording); for (const a of r.answers) console.log(a.mode.padEnd(9), '|', a.q, '=>', a.text.slice(0,220));"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
