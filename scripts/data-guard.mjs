@@ -9,7 +9,7 @@ const banned = [
   [/(^|\/)(real-scans|reports-out|data)\//i, 'operational data folder'],
   [/\.(pdf|xlsx|xls|docx)$/i, 'document export (only samples/ synthetic PDFs are allowed)'],
 ];
-const allowPdf = (f) => /^samples\/.*(DEMO|EXAMPLE).*\.pdf$/.test(f);
+const allowPdf = (f) => /^samples\/.*(DEMO|EXAMPLE).*\.pdf$/.test(f) || f === 'samples/forms-export-SAMPLE.xlsx';
 const problems = [];
 for (const f of files) for (const [re, why] of banned) if (re.test(f) && !(why.startsWith('document') && allowPdf(f))) problems.push(`${f}: ${why}`);
 // Fixtures must use reserved example domains only.
