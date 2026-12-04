@@ -10,6 +10,13 @@ import { checkBaseUrl, normalizeBaseUrl } from '../adapters/relay/feed';
 
 const HEADLESS_FLAGS = ['--background', '--once', '--install-background', '--remove-background', '--background-status', '--confirm-shift-times'];
 const BACKGROUND = process.argv.some((a) => HEADLESS_FLAGS.includes(a) || a.startsWith('--configure-relay'));
+// Use the same database and encrypted feed key in the app and scheduler.
+const appData = app.getPath('appData');
+const namedProfile = path.join(appData, PRODUCT_NAME);
+const legacyProfile = path.join(appData, 'dsv-security-ops');
+const hasFeedKey = (dir: string) => fs.existsSync(path.join(dir, 'relay.key'));
+const profile = hasFeedKey(namedProfile) || !hasFeedKey(legacyProfile) ? namedProfile : legacyProfile;
+process.env.DSV_OPS_DATA_DIR ??= profile;
 if (BACKGROUND) runBackground(); else bootDesktop();
 
 /** Secure feed-key storage: encrypted with the OS (DPAPI / Keychain) and kept outside the database. */
@@ -56,7 +63,7 @@ function runBackground() {
   app.whenReady().then(async () => {
     let code = 0;
     try {
-      process.env.DSV_OPS_DATA_DIR ??= app.getPath('userData');
+
       const rt = openRuntime('dsv');
       fs.appendFileSync(path.join(rt.dir, 'headless-log.jsonl'), JSON.stringify({ start: new Date().toISOString(), args: process.argv.slice(1), testClock: process.env.DSV_ALLOW_TEST_CLOCK === '1' ? process.env.DSV_TEST_NOW ?? null : null }) + '\n');
       const ts = tokenStore();
@@ -122,7 +129,7 @@ function bootDesktop() {
 
   app.whenReady().then(async () => {
     const env = activeEnv();
-    process.env.DSV_OPS_DATA_DIR ??= app.getPath('userData');
+
     rt = openRuntime(env);
 
     // Strict CSP for everything the app loads; no remote content in the renderer.
