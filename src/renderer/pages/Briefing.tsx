@@ -72,12 +72,13 @@ export function Briefing({ tab: initial }: { tab?: string }) {
         <Card title={<>{BRIEFING_KIND_LABEL[tab]} <span className="muted">· {period}</span>{tab === 'final' && <> <span className="muted">· revision {b.revision}</span> <Chip tone={b.state === 'published' ? 'ok' : 'warn'}>{b.state === 'published' ? 'Final' : b.state.replace(/_/g, ' ')}</Chip></>}{tab !== 'final' && <> <Chip tone="info">updates automatically</Chip></>}</>}
           actions={<>{wording}<button className="btn-ghost" onClick={exportPdf} disabled={busy}>Export PDF</button></>}>
           {b.highlights ? <BriefBullets highlights={b.highlights} /> : <p className="muted">This briefing was made by an older version; open the full briefing below.</p>}
-          {b.coverage && <CoverageRow c={b.coverage} />}
+          {b.coverage && <p><strong>{b.coverage.submitted} of {b.coverage.expected} shift reports received.</strong> {b.coverage.missing} missing{b.coverage.due ? ` · ${b.coverage.due} still due` : ''}.</p>}
+          {tab === 'final' && b.coverage && <CoverageRow c={b.coverage} />}
           <div className="brief-more">
             <a href="#/issues">Issues needing attention ({data.openIssues}) →</a>
             <a href={`#/archive/week/${b.periodStart}`}>Shift records for this period →</a>
             <a href="#/ask">Ask a follow-up →</a>
-            <button className="btn-link" onClick={() => setShowFull((x) => !x)} aria-expanded={showFull}>{showFull ? 'Hide full detail' : 'Show full detail (as in the PDF)'}</button>
+            <button className="btn-link" onClick={() => setShowFull((x) => !x)} aria-expanded={showFull}>{showFull ? 'Hide details' : tab === 'final' ? 'See the full weekly report' : 'See shift details'}</button>
           </div>
           {showFull && <HtmlFrame html={b.html} title={`${BRIEFING_KIND_LABEL[tab]} briefing`} height={1080} />}
           {tab !== 'final' && <p className="small muted" style={{ marginTop: 8 }}>Live briefing from {b.recordCount} record(s). It is rebuilt when new or late reports or corrections arrive. The final weekly briefing is saved automatically on {fmt(data.expectedBriefing.scheduledUtc)}.</p>}
