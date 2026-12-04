@@ -47,6 +47,8 @@ function runBackground() {
   if (process.platform === 'darwin') app.dock?.hide();
   // Own Chromium session dir so a headless run never collides with the open window; the database (WAL) is shared safely.
   app.setPath('sessionData', fs.mkdtempSync(path.join(os.tmpdir(), 'dsv-bg-')));
+  // The hidden PDF window closing must not quit the process mid-cycle (Windows quits when the last window is destroyed).
+  app.on('window-all-closed', () => { /* stay alive until the cycle calls app.exit */ });
   const flag = (n: string) => process.argv.find((a) => a === n || a.startsWith(n + '='))?.split('=').slice(1).join('=');
   app.whenReady().then(async () => {
     let code = 0;
