@@ -66,7 +66,7 @@ describe('ingest', () => {
   it('late after-midnight report keeps its scheduled shift and week', () => {
     const db = fresh();
     const s = findSlotsByStart(cfg, '2026-11-29', 'weekday_overnight')[0]; // Sun 23:00 → Monday 11-30
-    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: 95 })); // 00:35 local Monday
+    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: s.realDurationMinutes + 15 })); // 15 minutes after the overnight shift ends
     const row = q(db, 'SELECT * FROM shift_reports WHERE id = ?', r.reportId)[0];
     expect(row.service_date).toBe('2026-11-30');
     expect(row.week_start).toBe('2026-11-30');
@@ -74,7 +74,15 @@ describe('ingest', () => {
     expect(row.shift_start_date).toBe('2026-11-29');
   });
 
-  it('a supplemental update never fills a missing start-of-shift slot', () => {
+  it('accepts a checklist during the final minute of an overnight shift', () => {
+    const db = fresh();
+    const s = findSlotsByStart(cfg, '2026-11-29', 'weekday_overnight')[0];
+    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: s.realDurationMinutes - 1 }));
+    const row = q(db, 'SELECT * FROM shift_reports WHERE id = ?', r.reportId)[0];
+    expect(row.timeliness).toBe('on_time');
+  });
+
+  it('a supplemental update never fills a missing checklist slot', () => {
     const db = fresh();
     const s = slot('2026-11-25', 'weekday_afternoon');
     ingest(db, cfg, envelope({ responseId: 'u1', upn: 'g@example.test', name: 'G', submittedUtc: '2026-11-25T22:00:00Z', answers: { submission_type: 'shift_update', shift_start_date: '2026-11-25', shift_type: 'weekday_afternoon', update_kind: 'routine_patrol', update_text: 'patrol ok', update_attention: 'routine' } }));
