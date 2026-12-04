@@ -100,6 +100,9 @@ export async function publishPeriod(db: DB, cfg: SiteConfig, o: PublishOptions):
     if (latest && latest.input_hash === hash) return { status: 'unchanged', summaryId, revision: latest.revision };
 
     const narrative = await narrate(facts, snapshot, o.ai, o.fetchFn, now);
+    // The local model can take a while; if another writer published meanwhile, keep theirs.
+    const after = latestPublication(db, cfg.siteId, o.cadence, o.periodStart);
+    if ((after?.revision ?? 0) !== (latest?.revision ?? 0)) return after!.input_hash === hash ? { status: 'unchanged', summaryId, revision: after!.revision } : { status: 'busy', summaryId };
     const revision = (latest?.revision ?? 0) + 1;
     const state = snapshot.sync.stale ? 'published_stale' : 'published';
     const html = renderBriefingHtml(snapshot, facts, narrative.highlights, { revision, generatedAtUtc: t, state, mode: narrative.mode, modelLabel: narrative.model ? `${narrative.model.name}@${(narrative.model.digest ?? '').slice(0, 12)}` : undefined, fallbackReason: narrative.fallbackReason }, o.link ?? inAppLinks);

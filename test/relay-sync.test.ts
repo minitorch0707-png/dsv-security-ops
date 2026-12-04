@@ -54,8 +54,11 @@ describe('relay → app: automatic sync, live briefings, final weekly, catch-up'
     // after the weekly cutoff (even if the app was closed during it) a final weekly is published and saved
     const cutoff = scheduledRunUtc(rt.site, '2026-11-30');
     const late = new Date(Date.parse(cutoff) + 3 * 3600_000).toISOString();
-    const c4 = await runCycle(rt, { now: () => late });
+    // a manual "Check now" while the scheduled cycle runs joins it instead of racing it to publish
+    const [c4, c4b] = await Promise.all([runCycle(rt, { now: () => late }), runCycle(rt, { now: () => late, trigger: 'manual' })]);
+    expect(c4b).toBe(c4);
     expect(c4.publications.some((p) => p.result === 'published')).toBe(true);
+    expect((rt.db.prepare("SELECT count(*) c FROM publications WHERE cadence = 'weekly' AND period_start = '2026-11-30'").get() as { c: number }).c).toBe(1);
     expect(fs.readdirSync(path.join(rt.dir, 'briefings')).some((f) => f.endsWith('.html'))).toBe(true);
     rt.close();
   });

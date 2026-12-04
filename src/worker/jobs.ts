@@ -81,9 +81,22 @@ export type CycleReport = {
  *  5) every weekly period whose scheduled run has passed (bounded look-back) is published or
  *     revised if its input changed; 6) heartbeat.
  */
-export async function runCycle(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'} = {}): Promise<CycleReport> {
+/** One cycle at a time per runtime: a manual "Check now" while the scheduled cycle is running joins it
+ *  (with a slow local model the cycles would otherwise overlap and race to publish the same revision). */
+const inFlight = new WeakMap<Runtime, Promise<CycleReport>>();
+export function runCycle(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'} = {}): Promise<CycleReport> {
+  const running = inFlight.get(rt);
+  if (running) return running;
+  const p = runCycleOnce(rt, opts).finally(() => { if (inFlight.get(rt) === p) inFlight.delete(rt); });
+  inFlight.set(rt, p);
+  return p;
+}
+
+let cycleSeq = 0;
+async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: string; trigger?: 'scheduled' | 'manual'}): Promise<CycleReport> {
   const now = opts.now ?? (() => new Date().toISOString());
-  const holder = opts.holder ?? `${os.hostname()}:${process.pid}`;
+  // Unique per cycle, so the publish lease also separates two cycles of the same process.
+  const holder = `${opts.holder ?? `${os.hostname()}:${process.pid}`}#${++cycleSeq}`;
   const started = now();
   const prevHb = getHeartbeat(rt.db);
   const recovery = prevHb && Date.parse(started) - Date.parse(prevHb.atUtc) > 2 * rt.app.sync.intervalMinutes * 60_000 ? `Recovered after ${Math.round((Date.parse(started) - Date.parse(prevHb.atUtc)) / 60000)} min without a heartbeat; catching up.` : 'normal';
