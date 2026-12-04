@@ -112,7 +112,7 @@ describe('pairing (desktop app registers its own key)', () => {
     await expect(pairRelay({ baseUrl: r.url, code: 'ABCDE-12345', label: 'again' })).rejects.toThrow(/already used/);
     await expect(pairRelay({ baseUrl: r.url, code: '00000-00000'.replace(/0/g, 'O'), label: 'x' })).rejects.toThrow(/expired|not valid/);
     await expect(pairRelay({ baseUrl: r.url, code: 'ZZZZZ-ZZZZZ', label: 'x' })).rejects.toThrow(/not valid/);
-    expect((await fetch(`${r.url}/api/feed`, { headers: { authorization: 'Bearer ' + p.key.slice(0, -1) + 'A' } })).status).toBe(401);
+    expect((await fetch(`${r.url}/api/feed`, { headers: { authorization: 'Bearer ' + p.key.slice(0, -1) + (p.key.endsWith('A') ? 'B' : 'A') } })).status).toBe(401);
     void createHash; await r.close();
   });
 });

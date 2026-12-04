@@ -1,0 +1,51 @@
+name: publish-release
+# Publishes a GitHub Release (in this private repo) from the EXACT artifacts produced by a passing
+# mac-verify and windows-verify run of the same commit. Nothing is rebuilt here.
+on:
+  workflow_dispatch:
+    inputs:
+      tag: { description: 'Release tag, e.g. v0.3.0-pilot', required: true }
+      mac_run_id: { description: 'Run id of a successful mac-verify run', required: true }
+      win_run_id: { description: 'Run id of a successful windows-verify run', required: true }
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check both runs passed on the same commit
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          m=$(gh api repos/${{ github.repository }}/actions/runs/${{ inputs.mac_run_id }} --jq '"\(.name) \(.conclusion) \(.head_sha)"')
+          w=$(gh api repos/${{ github.repository }}/actions/runs/${{ inputs.win_run_id }} --jq '"\(.name) \(.conclusion) \(.head_sha)"')
+          echo "mac: $m"; echo "win: $w"
+          set -- $m; [ "$1 $2" = "mac-verify success" ] || { echo 'mac run did not pass'; exit 1; }; MS=$3
+          set -- $w; [ "$1 $2" = "windows-verify success" ] || { echo 'windows run did not pass'; exit 1; }; WS=$3
+          [ "$MS" = "$WS" ] || { echo "runs are from different commits"; exit 1; }
+          echo "SHA=$MS" >> $GITHUB_ENV
+      - uses: actions/download-artifact@v4
+        with: { name: mac-arm64, path: out/mac, run-id: '${{ inputs.mac_run_id }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-x64-installer, path: out/win, run-id: '${{ inputs.win_run_id }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-test-evidence, path: out/evidence, run-id: '${{ inputs.win_run_id }}', github-token: '${{ github.token }}' }
+      - name: Create release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          cd out
+          (cd mac && sha256sum *.dmg *.zip) > SHA256SUMS.txt; (cd win && sha256sum *.exe) >> SHA256SUMS.txt; cat SHA256SUMS.txt
+          (cd evidence && zip -q ../windows-test-evidence.zip *)
+          cat > notes.md <<NOTES
+          **Unsigned test builds** from commit ${SHA:0:7} (mac-verify run ${{ inputs.mac_run_id }}, windows-verify run ${{ inputs.win_run_id }}).
+
+          - **Mac (Apple silicon):** open the DMG, drag the app to Applications, then once in Terminal:
+            \`xattr -cr "/Applications/DSV Security Operations.app" && codesign --force --deep --sign - "/Applications/DSV Security Operations.app"\`
+          - **Windows x64:** run the Setup .exe. SmartScreen: More info → Run anyway (no code-signing certificate).
+          - Checksums: SHA256SUMS.txt. CI evidence (Windows install, Task Scheduler intake, catch-up PDF): windows-test-evidence.zip.
+          - What is and is not verified: docs/STATUS.md.
+          NOTES
+          gh release create "${{ inputs.tag }}" --target "$SHA" --title "${{ inputs.tag }} (unsigned test build)" --notes-file notes.md --prerelease \
+            mac/*.dmg mac/*.zip win/DSV-Security-Operations-Setup-*.exe win/DSV-Security-Operations-Portable-*.exe SHA256SUMS.txt windows-test-evidence.zip
