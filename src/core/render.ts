@@ -30,7 +30,7 @@ export function renderBriefingHtml(snap: ReportSnapshot, facts: ReportFacts, hig
   const c = facts.coverage;
   const a = (kind: Parameters<LinkFn>[0], id: string, label = id) => `<a href="${esc(link(kind, id))}">${esc(label)}</a>`;
   const badge = facts.identification.completeness === 'complete' ? 'Complete' : facts.identification.completeness === 'in_progress' ? 'In progress' : 'Incomplete';
-  const stateLabel = meta.state === 'published' ? 'Published' : meta.state === 'published_stale' ? 'Published with STALE DATA (manager-approved)' : meta.state === 'degraded_draft' ? 'DEGRADED DRAFT — not published (stale sync)' : 'Preview';
+  const stateLabel = meta.state === 'published' ? 'Published' : meta.state === 'published_stale' ? 'Published with STALE DATA (manager-approved)' : meta.state === 'degraded_draft' ? 'DEGRADED DRAFT — not published (stale sync)' : meta.state === 'live' ? 'LIVE SNAPSHOT — updates automatically; not the final weekly report' : 'Preview';
   const MAX_EXC = 6;
   const shown = facts.exceptions.slice(0, MAX_EXC);
   const hidden = facts.exceptions.length - shown.length;

@@ -1,0 +1,9 @@
+# Owner-run Cloudflare Worker. See relay/README.md for the 10-minute setup.
+name = "dsv-shift-form"
+main = "src/worker.ts"
+compatibility_date = "2024-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dsv-shift-form"
+database_id = "REPLACE_WITH_ID_FROM_wrangler_d1_create"

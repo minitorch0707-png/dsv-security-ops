@@ -1,0 +1,104 @@
+/**
+ * Relay core: pure request handler used by the Cloudflare Worker and the Node server.
+ *   PUBLIC  (QR target):  GET /f (form), GET /form.js|css, GET /schema.json, POST /api/submit, GET /api/health
+ *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>
+ * The submission time is the server's receipt time; guards cannot set it.
+ */
+import { QUESTIONS, sectionPath, type Question } from '../../src/core/form-schema';
+import { FORM_CSS, FORM_JS, formHtml, schemaJson } from './formPage';
+
+export type StoredSub = { id: string; receivedAt: string; answers: Record<string, string>; ipHash: string; userAgent: string };
+export interface RelayStore {
+  insert(s: StoredSub): Promise<{ seq: number; duplicate: boolean }>;
+  since(afterSeq: number, limit: number): Promise<(StoredSub & { seq: number })[]>;
+  countFromIpSince(ipHash: string, sinceIso: string): Promise<number>;
+}
+export type RelayConfig = { feedToken: string; now?: () => Date; maxPerIpPer10Min?: number };
+export type RelayRequest = { method: string; url: string; header(name: string): string | null; text(): Promise<string>; ip: string };
+export type RelayResponse = { status: number; headers: Record<string, string>; body: string };
+
+const SEC = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' };
+const json = (status: number, v: unknown, extra: Record<string, string> = {}): RelayResponse => ({ status, headers: { ...SEC, 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }, body: JSON.stringify(v) });
+const MAX_BODY = 32 * 1024;
+const MAX_TEXT = 4000;
+
+export function safeEqual(a: string, b: string): boolean {
+  let d = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) d |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  return d === 0;
+}
+
+export async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const visible = (q: Question, a: Record<string, string>) => !q.showIf || q.showIf.in.includes(a[q.showIf.key]);
+
+/** Server-side validation against the shared schema. Returns an error message or null. */
+export function validateAnswers(a: Record<string, string>): string | null {
+  const byKey = new Map(QUESTIONS.map((q) => [q.key, q]));
+  for (const [k, v] of Object.entries(a)) {
+    const q = byKey.get(k);
+    if (!q) return `Unknown field ${k.slice(0, 40)}`;
+    if (typeof v !== 'string' || v.length > MAX_TEXT) return `Invalid value for ${k}`;
+    if (q.type === 'multi_choice') {
+      let arr: unknown; try { arr = JSON.parse(v); } catch { return `Invalid value for ${k}`; }
+      if (!Array.isArray(arr) || arr.some((x) => typeof x !== 'string' || !q.choices!.some((c) => c.code === x))) return `Invalid choice for ${k}`;
+    } else if ((q.type === 'choice' || q.type === 'attest') && !q.choices!.some((c) => c.code === v)) return `Invalid choice for ${k}`;
+    else if (q.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(v)) return `Invalid date for ${k}`;
+  }
+  const path = sectionPath(a.submission_type as never, a.has_issue);
+  for (const q of QUESTIONS) {
+    if (!q.required || !path.includes(q.section) || !visible(q, a)) continue;
+    if (!(a[q.key] ?? '').trim() || (q.type === 'multi_choice' && a[q.key] === '[]')) return `Missing required answer: ${q.title}`;
+  }
+  return null;
+}
+
+export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayConfig): Promise<RelayResponse> {
+  const now = (cfg.now ?? (() => new Date()))();
+  const url = new URL(req.url);
+  const p = url.pathname;
+  try {
+    if (req.method === 'GET' && (p === '/' || p === '/f')) return { status: 200, headers: { ...SEC, 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'" }, body: formHtml() };
+    if (req.method === 'GET' && p === '/form.js') return { status: 200, headers: { ...SEC, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300' }, body: FORM_JS };
+    if (req.method === 'GET' && p === '/form.css') return { status: 200, headers: { ...SEC, 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=300' }, body: FORM_CSS };
+    if (req.method === 'GET' && p === '/schema.json') return { status: 200, headers: { ...SEC, 'content-type': 'application/json', 'cache-control': 'public, max-age=300' }, body: schemaJson() };
+    if (req.method === 'GET' && p === '/api/health') return json(200, { ok: true, service: 'dsv-shift-relay' });
+
+    if (req.method === 'POST' && p === '/api/submit') {
+      if (!(req.header('content-type') ?? '').startsWith('application/json')) return json(415, { error: 'JSON only' });
+      const origin = req.header('origin');
+      if (origin && new URL(origin).host !== url.host) return json(403, { error: 'cross-origin submissions are not accepted' });
+      const raw = await req.text();
+      if (raw.length > MAX_BODY) return json(413, { error: 'too large' });
+      let j: { submissionId?: string; website?: string; answers?: Record<string, string> };
+      try { j = JSON.parse(raw); } catch { return json(400, { error: 'bad request' }); }
+      if (!j.submissionId || !/^[0-9a-f-]{36}$/i.test(j.submissionId) || !j.answers || typeof j.answers !== 'object' || Array.isArray(j.answers)) return json(400, { error: 'bad request' });
+      if (j.website) return json(200, { ok: true, reference: 'R-0' }); // honeypot: pretend success, store nothing
+      const err = validateAnswers(j.answers);
+      if (err) return json(422, { error: err });
+      const ipHash = await sha256Hex(`${req.ip}|dsv-relay`);
+      const limit = cfg.maxPerIpPer10Min ?? 40;
+      if ((await store.countFromIpSince(ipHash, new Date(now.getTime() - 10 * 60_000).toISOString())) >= limit) return json(429, { error: 'too many submissions from this network; wait a few minutes' }, { 'retry-after': '300' });
+      const r = await store.insert({ id: j.submissionId.toLowerCase(), receivedAt: now.toISOString(), answers: j.answers, ipHash, userAgent: (req.header('user-agent') ?? '').slice(0, 160) });
+      return json(200, { ok: true, duplicate: r.duplicate, reference: `R-${r.seq}` });
+    }
+
+    if (req.method === 'GET' && p === '/api/feed') {
+      const auth = req.header('authorization') ?? '';
+      const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+      if (!cfg.feedToken || cfg.feedToken.length < 24) return json(503, { error: 'feed token is not configured on the relay' });
+      if (!safeEqual(tok, cfg.feedToken)) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
+      const after = Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0);
+      const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit') ?? 200) || 200));
+      const rows = await store.since(after, limit);
+      return json(200, { service: 'dsv-shift-relay', serverTime: now.toISOString(), items: rows.map((r) => ({ seq: r.seq, id: r.id, receivedAt: r.receivedAt, answers: r.answers, userAgent: r.userAgent })), nextAfter: rows.length ? rows[rows.length - 1].seq : after, more: rows.length === limit });
+    }
+    return { status: 404, headers: SEC, body: 'Not found' };
+  } catch (e) {
+    return json(500, { error: 'server error' });
+  }
+}

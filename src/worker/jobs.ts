@@ -1,8 +1,12 @@
 import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
 import { DateTime } from 'luxon';
 import { addDays, weekStartFor } from '../core/roster';
 import { dispatchOutbox, enqueueAckReminders } from '../adapters/notify/outbox';
 import { ingest, audit } from '../store/pipeline';
+import { pullFeed, FeedError } from '../adapters/relay/feed';
+import { refreshLive } from '../store/live';
 import { evaluateCoverageExceptions, goLiveDate } from '../store/snapshot';
 import { latestPublication, publishPeriod, scheduledRunUtc, type PublishResult } from '../store/publish';
 import { getHeartbeat, getSync, setHeartbeat, setSync, type Heartbeat } from '../store/state';
@@ -17,7 +21,18 @@ export async function runSync(rt: Runtime, now = () => new Date().toISOString())
   s.lastAttemptUtc = now();
   const out: SyncOutcome = { ok: true, source: s.source, ingested: 0, duplicates: 0, errors: [] };
   try {
-    // Demo intake writes straight into this database; live data arrives only through Import Forms Responses. Nothing to pull.
+    if (rt.app.sync.source === 'relay') {
+      // Hosted form relay: pull everything after the saved cursor (pages of 200) through the authenticated feed.
+      let after = Number(s.watermark ?? 0) || 0;
+      for (let page = 0; page < 50; page++) {
+        const r = await pullFeed({ baseUrl: rt.app.relay.baseUrl, token: rt.relayToken(), after, formLabel: rt.app.forms.formLabel, receivedAtUtc: now() });
+        for (const e of r.envelopes) { const res = ingest(rt.db, rt.site, e, now); res.duplicateDelivery ? out.duplicates++ : out.ingested++; }
+        out.errors.push(...r.skipped);
+        after = r.nextAfter; s.watermark = String(after);
+        if (!r.more) break;
+      }
+    }
+    // (demo-local intake writes straight into the demo database; manual-import happens through the Import button.)
     s.lastSuccessUtc = now();
     s.lastError = out.errors.length ? out.errors.slice(0, 5).join(' | ') : null;
     s.consecutiveFailures = 0;
@@ -31,9 +46,21 @@ export async function runSync(rt: Runtime, now = () => new Date().toISOString())
   return out;
 }
 
+/** Saves a final weekly briefing as HTML (always) and PDF (when a renderer is available) in <data>/briefings. */
+export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: number, html: string): Promise<{ html: string; pdf: string | null; pdfError: string | null }> {
+  const dir = path.join(rt.dir, 'briefings'); fs.mkdirSync(dir, { recursive: true });
+  const base = path.join(dir, `${summaryId}-r${revision}`);
+  fs.writeFileSync(base + '.html', html);
+  let pdf: string | null = null, pdfError: string | null = null;
+  if (rt.pdf) { try { fs.writeFileSync(base + '.pdf', await rt.pdf(html)); pdf = base + '.pdf'; } catch (e) { pdfError = (e as Error).message; } }
+  else pdfError = 'No PDF renderer available in this process.';
+  audit(rt.db, new Date().toISOString(), 'worker', 'briefing_files_saved', 'briefing', summaryId, { revision, html: base + '.html', pdf, pdfError });
+  return { html: base + '.html', pdf, pdfError };
+}
+
 export type CycleReport = {
   startedUtc: string; finishedUtc: string; sync: SyncOutcome; coverage: { created: number; resolved: number }; reminders: number;
-  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string;
+  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[];
 };
 
 /**
@@ -69,7 +96,10 @@ export async function runCycle(rt: Runtime, opts: { now?: () => string; holder?:
       actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now,
     });
     publications.push({ periodStart: p, result: r.status, revision: 'revision' in r ? r.revision : undefined });
+    if (r.status === 'published') await saveFinalFiles(rt, r.summaryId, r.revision, r.html);
   }
+  let liveRebuilt: string[] = [];
+  try { liveRebuilt = (await refreshLive(rt.db, rt.site, { environment: rt.env, ai: rt.app.ai, now })).rebuilt; } catch (e) { audit(rt.db, now(), 'worker', 'live_refresh_failed', 'briefing', 'live', { error: (e as Error).message }); }
   if (rt.site.schedule.dailyAutoPublish) {
     const y = addDays(today, -1);
     const r = await publishPeriod(rt.db, rt.site, { cadence: 'daily', periodStart: y, environment: rt.env, trigger: 'scheduled', actor: `worker:${holder}`, ai: rt.app.ai, leases: rt.leases, holder, now });
@@ -83,7 +113,7 @@ export async function runCycle(rt: Runtime, opts: { now?: () => string; holder?:
     recovery,
   };
   setHeartbeat(rt.db, hb);
-  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery };
+  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt };
 }
 
 export type Health = {

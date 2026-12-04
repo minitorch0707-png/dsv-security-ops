@@ -16,7 +16,9 @@ export type AppConfig = {
   environment: Env;
   ai: AiConfig;
   notifications: { channel: 'demo' | 'flow_webhook' | 'none'; flowWebhookUrl?: string; demoMode: 'ok' | 'fail' | 'timeout'; emailEnabled: false; weeklyPush: boolean };
-  sync: { source: 'demo-local' | 'manual-import'; intervalMinutes: number };
+  sync: { source: 'demo-local' | 'manual-import' | 'relay'; intervalMinutes: number };
+  /** Owner-run hosted form (relay/). The feed key is NOT stored here: it lives in OS secure storage. */
+  relay: { baseUrl: string };
   /** Microsoft Forms export import. `formLabel` is the stable form id used for de-duplication across exports. */
   forms: { formLabel: string; exportTimeZone: string };
   intake: { formUrl: string; demoPort: number; lanPreview: boolean; postLabel: string };
@@ -29,7 +31,8 @@ export function defaultAppConfig(env: Env): AppConfig {
     // Local Ollama is ON by default (pilot and production). It only rephrases highlights; any problem falls back to the labelled template.
     ai: { ...DEFAULT_AI_CONFIG, enabled: true },
     notifications: env === 'demo' ? { channel: 'demo', demoMode: 'ok', emailEnabled: false, weeklyPush: false } : { channel: 'none', demoMode: 'ok', emailEnabled: false, weeklyPush: false },
-    sync: env === 'demo' ? { source: 'demo-local', intervalMinutes: 15 } : { source: 'manual-import', intervalMinutes: 15 },
+    sync: env === 'demo' ? { source: 'demo-local', intervalMinutes: 15 } : { source: 'relay', intervalMinutes: 5 },
+    relay: { baseUrl: '' },
     forms: { formLabel: 'security-checklist-form', exportTimeZone: 'America/Toronto' },
     intake: { formUrl: env === 'demo' ? 'http://127.0.0.1:4780/f' : '', demoPort: 4780, lanPreview: false, postLabel: 'Guard station — main gatehouse' },
     linkBase: 'dsvops://',
@@ -57,6 +60,10 @@ export type Runtime = {
   app: AppConfig;
   leases: LeaseStore;
   sink: NotificationSink | null;
+  /** Feed key for the hosted form. Electron main replaces this with an OS-encrypted store; tests/CI may use DSV_RELAY_TOKEN. */
+  relayToken: () => string | null;
+  /** Renders HTML to PDF (Electron only). When set, final weekly briefings are also saved as PDF files. */
+  pdf?: (html: string) => Promise<Buffer>;
   saveSite(cfg: SiteConfig, actor: string): void;
   saveApp(cfg: AppConfig, actor: string): void;
   close(): void;
@@ -71,6 +78,7 @@ export function openRuntime(env: Env, opts: { dbFile?: string } = {}): Runtime {
     env, dir, db, site, app,
     leases: new SqliteLeaseStore(db),
     sink: null,
+    relayToken: () => process.env.DSV_RELAY_TOKEN || null,
     saveSite(cfg, actor) { setJson(db, 'settings', 'site_config', cfg); rt.site = site = cfg; db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), actor, 'site_config_saved', 'settings', 'site_config', JSON.stringify({ configVersion: cfg.configVersion })); },
     saveApp(cfg, actor) { setJson(db, 'settings', 'app_config', cfg); rt.app = app = cfg; rt.sink = buildSink(rt); db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), actor, 'app_config_saved', 'settings', 'app_config', JSON.stringify({ channel: cfg.notifications.channel, ai: cfg.ai.enabled, sync: cfg.sync.source })); },
     close() { db.close(); },
