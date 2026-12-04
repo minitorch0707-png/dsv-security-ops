@@ -16,7 +16,14 @@ import { acceptReport, applyCorrection, exceptionAction, resolveCollision, inges
 import { goLiveDate, snapshotAndFacts, toSnapReport } from '../store/snapshot';
 import { publishPeriod, scheduledRunUtc } from '../store/publish';
 import { archiveJson, auditScopeCsv, exceptionsCsv, recordDetail, recordPrintHtml } from '../store/exports';
-import { askReports } from '../core/chat';
+import { ask, type AskContext } from '../store/ask';
+
+/** Follow-up context comes back from the renderer: keep only known, bounded fields. */
+function sanitizeContext(c: any): AskContext {
+  const arr = (v: unknown, max = 20) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x.length < 80).slice(0, max) : undefined);
+  const r = c.range && isDate(c.range.from) && isDate(c.range.to) ? { from: c.range.from, to: c.range.to, label: String(c.range.label ?? '').slice(0, 40) } : undefined;
+  return { topicChecks: arr(c.topicChecks)?.filter((k) => CHECKS.some((x) => x.key === k)), exceptionIds: arr(c.exceptionIds, 50), range: r, intent: typeof c.intent === 'string' ? c.intent.slice(0, 20) : undefined };
+}
 import { checkBaseUrl, normalizeBaseUrl, pairRelay, testRelay } from '../adapters/relay/feed';
 import os from 'node:os';
 import { getLive } from '../store/live';
@@ -70,7 +77,9 @@ export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollam
   return diagnoseAi(h, rt.app.ai, installed, last);
 }
 
-const slim = (l: ReturnType<typeof getLive>) => (l ? { kind: l.kind, periodStart: l.periodStart, generatedAtUtc: l.generatedAtUtc, mode: l.mode, fallbackReason: l.fallbackReason, recordCount: l.recordCount, html: l.html } : null);
+const slim = (l: ReturnType<typeof getLive>) => (l ? { kind: l.kind, periodStart: l.periodStart, periodEnd: l.facts?.identification.periodEnd ?? l.periodStart, summaryId: l.facts?.identification.summaryId ?? null, generatedAtUtc: l.generatedAtUtc, mode: l.mode, modelLabel: l.modelLabel, fallbackReason: l.fallbackReason, recordCount: l.recordCount, html: l.html, highlights: l.highlights ?? null, brief: l.facts?.brief ?? null, coverage: l.facts ? summarizeCoverage(l.facts) : null, lastSyncUtc: l.lastSyncUtc ?? null } : null);
+/** Coverage counts for the at-a-glance row (same numbers and labels as the PDF). */
+const summarizeCoverage = (f: any) => { const c = f.coverage; return { expected: c.expected, submitted: c.accepted + c.validationIssue + c.duplicateReview, onTime: c.onTime, late: c.late, missing: c.missing, review: c.validationIssue + c.duplicateReview, due: c.pending }; };
 const formUrlOf = (rt: Runtime) => (rt.app.relay.baseUrl ? `${normalizeBaseUrl(rt.app.relay.baseUrl)}/f` : rt.app.intake.formUrl || '');
 const relayInfo = (rt: Runtime, host: HostServices) => ({ label: rt.app.relay.label ?? null, pairedAtUtc: rt.app.relay.pairedAtUtc ?? null, baseUrl: rt.app.relay.baseUrl, hasToken: host.hasRelayToken() || !!rt.relayToken(), formUrl: formUrlOf(rt) || null, configured: !!rt.app.relay.baseUrl });
 const lastAiSuccess = (rt: Runtime) => {
@@ -103,7 +112,8 @@ def('overview', 'viewer', async (rt, _p, _u, host) => {
   const review = Number((rt.db.prepare("SELECT COUNT(*) c FROM shift_reports WHERE status IN ('needs_review','duplicate_review')").get() as Row).c);
   return {
     environment: rt.env, health: health(rt), ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt),
-    briefing: pub ? { id: pub.id, summaryId: pub.summary_id, revision: pub.revision, generatedAtUtc: pub.generated_at_utc, state: pub.state, mode: pub.mode, periodStart: pub.period_start, facts: JSON.parse(pub.facts_json), html: pub.html } : null,
+    briefing: pub ? (() => { const f = JSON.parse(pub.facts_json); let hl = null; try { hl = JSON.parse(pub.narrative_json).highlights ?? null; } catch { /* old */ } return { id: pub.id, summaryId: pub.summary_id, revision: pub.revision, generatedAtUtc: pub.generated_at_utc, state: pub.state, mode: pub.mode, periodStart: pub.period_start, periodEnd: f.identification?.periodEnd, facts: f, brief: f.brief ?? null, highlights: f.brief ? hl : null, coverage: summarizeCoverage(f), html: pub.html }; })() : null,
+    openIssues: Number((rt.db.prepare("SELECT COUNT(*) c FROM exceptions WHERE status != 'resolved' AND kind != 'coverage'").get() as Row).c),
     expectedBriefing: (() => { const due = scheduledRunUtc(rt.site, lastWeek); const p = new Date().toISOString() < due ? lastWeek : curWeek; return { periodStart: p, scheduledUtc: scheduledRunUtc(rt.site, p) }; })(),
     goLive: goLiveDate(rt.db, rt.site),
     currentWeek: { periodStart: curWeek, facts: live.facts },
@@ -186,8 +196,20 @@ def('exceptions', 'viewer', (rt, p) => {
   const where = status === 'all' ? '1=1' : status === 'active' ? "status != 'resolved'" : 'status = ?';
   const args = ['all', 'active'].includes(status) ? [] : [status];
   const rows = rt.db.prepare(`SELECT * FROM exceptions WHERE ${where} ORDER BY CASE severity WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, first_seen_utc DESC`).all(...args) as Row[];
+  const detailOf = (e: Row) => {
+    const r = rt.db.prepare('SELECT r.normalized_json FROM exception_occurrences o JOIN shift_reports r ON r.id = o.report_id WHERE o.exception_id = ? ORDER BY o.occurred_utc LIMIT 1').get(e.id) as Row | undefined;
+    if (!r) return null;
+    try {
+      const n = JSON.parse(r.normalized_json);
+      const d: string | undefined = n.discrepancy?.details ?? n.discrepancy?.skippedExplanation ?? n.update?.text;
+      if (!d) return null;
+      const lines = d.split(/\r?\n/).map((l: string) => l.trim()).filter(Boolean);
+      return ((e.check_key && lines.find((l: string) => l.toLowerCase().startsWith(`${e.check_key}:`))) || lines[0]).replace(/^[a-z_]+:\s*/i, '');
+    } catch { return null; }
+  };
   return rows.map((e) => ({
     ...e,
+    detail: detailOf(e),
     occurrences: rt.db.prepare('SELECT o.*, r.display_id FROM exception_occurrences o LEFT JOIN shift_reports r ON r.id = o.report_id WHERE exception_id = ? ORDER BY occurred_utc').all(e.id),
     events: rt.db.prepare('SELECT * FROM exception_events WHERE exception_id = ? ORDER BY id').all(e.id),
     notifications: rt.db.prepare('SELECT id, notification_key, channel, state, attempts, last_error, updated_at_utc FROM notification_outbox WHERE exception_id = ?').all(e.id),
@@ -220,6 +242,7 @@ def('setup', 'viewer', async (rt, _p, _u, host) => {
     environment: rt.env, dataDir: rt.dir, app: rt.app,
     site: rt.site, rosterCheck: validateContinuity(slotsForServiceRange(rt.site, t, addDays(t, 27))), weekSlots: slotsForServiceRange(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn), addDays(weekStartFor(t, rt.site.schedule.weekStartsOn), 6)).length,
     counts: (() => { const c = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c); const im = rt.db.prepare("SELECT COUNT(*) c, MAX(at_utc) m FROM audit_events WHERE action = 'forms_import'").get() as Row; return { records: c, imports: Number(im.c), lastImportUtc: im.m ?? null }; })(),
+    lastRecordUtc: ((rt.db.prepare('SELECT MAX(received_at_utc) m FROM intake_records').get() as Row).m as string | null) ?? null,
     ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt), health: health(rt), formUrl, relay: relayInfo(rt, host), archive: archiveState(rt), outputFolder: rt.app.output?.folder || rt.defaultOutputDir || null, lastAiSuccess: lastAiSuccess(rt), aiTest: getJson(rt.db, 'worker_state', 'ai_test', null),
     qr: formUrl ? await QRCode.toDataURL(formUrl, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null,
     nextWeeklyRunUtc: scheduledRunUtc(rt.site, weekStartFor(t, rt.site.schedule.weekStartsOn)),
@@ -287,7 +310,9 @@ def('relayPair', 'admin', async (rt, p, user, host) => {
   const n = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c);
   if (n > 0 && rt.app.relay.baseUrl && normalizeBaseUrl(rt.app.relay.baseUrl) !== base) throw new Error(`This archive already holds ${n} record(s) from ${rt.app.relay.label ?? rt.app.relay.baseUrl}. To keep pilot and live records apart: Export archive, then Setup → Clear all records, then pair the new form.`);
   if (host.canStoreSecrets && !host.canStoreSecrets()) throw new Error('This computer has no secure key storage available, so it cannot be paired. (On macOS and Windows this is always available; check that you are logged in normally.)');
-  const r = await pairRelay({ baseUrl: base, code, label: `${os.hostname()} (${process.platform})` });
+  let r: Awaited<ReturnType<typeof pairRelay>>;
+  try { r = await pairRelay({ baseUrl: base, code, label: `${os.hostname()} (${process.platform})` }); }
+  catch (e) { throw new Error(pairingHelp((e as Error).message)); }
   const t = await testRelay({ baseUrl: base, token: r.key });
   if (!t.ok) throw new Error('Paired, but the feed test failed: ' + t.steps.map((s) => s.detail).join('; '));
   host.setRelayToken(r.key);
@@ -297,6 +322,15 @@ def('relayPair', 'admin', async (rt, p, user, host) => {
   rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'relay_paired', 'settings', 'relay', JSON.stringify({ baseUrl: base, label: a.relay.label }));
   return { ...relayInfo(rt, host), steps: t.steps };
 });
+/** Turns the relay's answer into what to do next, in plain words. */
+function pairingHelp(msg: string): string {
+  if (/already used/i.test(msg)) return 'That pairing code was already used — each code works only once. If this computer already shows "Connected", nothing more is needed. Otherwise ask the form owner for a new code (they run "npm run relay:pair-code") and enter it here.';
+  if (/expired/i.test(msg)) return 'That pairing code has expired (codes last from 5 minutes up to 24 hours). Ask the form owner for a new code and enter it within its time limit.';
+  if (/not valid/i.test(msg)) return 'That pairing code was not recognised. Check it letter by letter — it is 10 letters and numbers like ABCDE-12345 (there is no I, L, O or U). Make sure the form address matches the form the code was made for.';
+  if (/too many/i.test(msg)) return 'Too many wrong codes were tried from this network. Wait an hour, then enter a fresh code.';
+  if (/reach|unreachable|ENOTFOUND|fetch failed/i.test(msg)) return `Could not reach the form address. Check the address (it starts with https://) and the internet connection. (${msg.slice(0, 120)})`;
+  return msg;
+}
 def('chooseOutputFolder', 'admin', async (rt, _p, user, host) => {
   const d = await host.pickFolder?.();
   if (!d) return { folder: rt.app.output.folder || rt.defaultOutputDir || null, cancelled: true };
@@ -313,7 +347,7 @@ def('openForm', 'viewer', async (rt, _p, _u, host) => { const u = formUrlOf(rt);
 def('qr', 'viewer', async (rt) => { const u = formUrlOf(rt); return { url: u || null, qr: u ? await QRCode.toDataURL(u, { errorCorrectionLevel: 'M', margin: 2, width: 320 }) : null }; });
 def('copyText', 'viewer', (_rt, p, _u, host) => { host.copyText(str(p.text, 2000)); return { ok: true }; });
 def('liveBriefing', 'viewer', (rt, p) => { const l = getLive(rt.db, oneOf(p.kind, ['daily', 'weekToDate'] as const)); if (!l) throw new Error('No live briefing yet — it appears after the first submission arrives.'); return l; });
-def('ask', 'viewer', async (rt, p) => askReports(rt.db, { question: str(p.question, 500), timeZone: rt.site.timeZone, ai: rt.app.ai }));
+def('ask', 'viewer', async (rt, p) => ask(rt.db, rt.site, { question: str(p.question, 500), context: p.context && typeof p.context === 'object' ? sanitizeContext(p.context) : {}, ai: rt.app.ai }));
 def('exportArchive', 'manager', async (rt, _p, user, host) => {
   const at = new Date().toISOString();
   const saved = await host.saveFile(`DSV-${rt.site.siteId}-archive-${at.slice(0, 10)}.json`, archiveJson(rt.db, { site: rt.site.siteId, app: APP_VERSION, exportedAtUtc: at }), [{ name: 'JSON archive', extensions: ['json'] }]);
@@ -336,6 +370,27 @@ def('export', 'manager', async (rt, p, user, host) => {
   if (kind === 'recordPdf') { const d = recordDetail(rt.db, str(p.id, 80)); if (!d) throw new Error('Not found'); res = await host.saveFile(`${d.report.display_id}-rev${d.report.revision}.pdf`, await host.pdfFromHtml(recordPrintHtml(rt.site, d, rt.env)), [{ name: 'PDF', extensions: ['pdf'] }]); }
   if (res) rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, `export_${kind}`, 'export', res.split(/[\\/]/).pop()!, JSON.stringify(p));
   return { saved: res };
+});
+/** Export PDF for the live Today / Week to date briefing (the same HTML shown in the app). */
+def('exportLivePdf', 'viewer', async (rt, p, user, host) => {
+  const kind = oneOf(p.kind, ['daily', 'weekToDate'] as const);
+  const l = getLive(rt.db, kind);
+  if (!l) throw new Error('This briefing has not been built yet — it appears after the first submission arrives.');
+  const name = `${l.facts?.identification.summaryId ?? `DSV-${rt.site.siteId}-${kind}-${l.periodStart}`}-${kind === 'daily' ? 'today' : 'week-to-date'}-${l.generatedAtUtc.slice(0, 16).replace(/[:T]/g, '')}.pdf`;
+  const res = await host.saveFile(name, await host.pdfFromHtml(l.html), [{ name: 'PDF', extensions: ['pdf'] }]);
+  if (res) rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'export_live_pdf', 'export', res.split(/[\\/]/).pop()!, JSON.stringify({ kind }));
+  return { saved: res };
+});
+/** Where a display ID points: a shift record, an issue, or (for a missing shift) the scheduled slot. */
+def('resolveRef', 'viewer', (rt, p) => {
+  const id = str(p.id, 80).trim();
+  const r = rt.db.prepare('SELECT id FROM shift_reports WHERE id = ? OR upper(display_id) = upper(?)').get(id, id) as Row | undefined;
+  if (r) return { kind: 'report', id: r.id };
+  const e = rt.db.prepare('SELECT display_id FROM exceptions WHERE upper(display_id) = upper(?)').get(id) as Row | undefined;
+  if (e) return { kind: 'exception', id: e.display_id };
+  const m = /^[A-Z]+-[A-Z]+-(\d{4})(\d{2})(\d{2})-\d{2}$/i.exec(id);
+  if (m) { const d = `${m[1]}-${m[2]}-${m[3]}`; const s = slotsForServiceRange(rt.site, d, d).find((x) => x.displayId.toUpperCase() === id.toUpperCase()); if (s) return { kind: 'slot', id: s.slotKey }; }
+  return { kind: 'none', id };
 });
 def('signagePdf', 'admin', async (rt, _p, _u, host) => {
   const url = formUrlOf(rt);

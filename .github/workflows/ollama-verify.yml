@@ -1,0 +1,39 @@
+name: ollama-verify
+# Real local Ollama (qwen3:4b, loopback only) on a CI runner: the app words the briefing and Ask answers through it,
+# and the walkthrough checks that IDs, counts, sources and "not established" survive the rewording.
+# SYNTHETIC data only (all labelled TEST). No report data leaves the runner; there is no cloud model anywhere.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ollama:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: Install Ollama and pull the approved model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull qwen3:4b
+          ollama list
+      - run: sudo apt-get update && sudo apt-get install -y xvfb poppler-utils
+      - run: npm i --no-save --no-audit --no-fund playwright@1
+      - name: Walkthrough with real Ollama wording (synthetic pilot-style data)
+        env: { WALK_AI: '1' }
+        run: |
+          npm run build && npm run relay:build && npm run walkthrough:build
+          xvfb-run -a node test/e2e/walkthrough.e2e.mjs walkthrough-ollama
+      - name: Did the model actually word the answers?
+        if: always()
+        run: node -e "const r=require('./walkthrough-ollama/walkthrough.json'); console.log('briefing:', r.briefingWording); for (const a of r.answers) console.log(a.mode.padEnd(9), '|', a.q, '=>', a.text.slice(0,220));"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ollama-walkthrough
+          path: walkthrough-ollama/*
+          retention-days: 14

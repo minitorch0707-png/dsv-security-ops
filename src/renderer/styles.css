@@ -118,3 +118,40 @@ details summary { cursor: pointer; margin: 6px 0; }
 
 .arch-demo { background: #ffd666; color: #3a2a00; } .arch-pilot { background: #ffe08a; color: #4a3300; } .arch-live { background: #fff; color: var(--navy); } .arch-empty, .arch-not_connected { background: #e8edf5; color: #233; }
 .demo-strip.arch-pilot, .demo-strip.arch-empty, .demo-strip.arch-not_connected { padding: 6px 10px; border-radius: 4px; font-weight: 700; }
+
+/* ---- One-minute briefing (same three labels as the PDF) */
+.brief-box { border: 2px solid var(--navy); border-radius: 8px; background: #f7f9fd; padding: 6px 14px; margin-bottom: 12px; }
+.brief-line { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 16px; line-height: 1.45; }
+.brief-line:last-child { border-bottom: 0; }
+.brief-label { font-weight: 800; color: var(--navy); font-size: 13px; text-transform: uppercase; letter-spacing: .5px; padding-top: 3px; }
+.brief-attention .brief-label { color: var(--bad); }
+.brief-refs { font-size: 12px; color: var(--muted); }
+a.ref { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86em; white-space: nowrap; }
+.brief-more { display: flex; gap: 18px; flex-wrap: wrap; align-items: center; margin: 6px 0 4px; }
+.fresh { margin-top: 4px; color: var(--muted); }
+.btn-link, button.btn-link { background: none; border: 0; color: var(--navy-2); padding: 0; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.btn-link:hover { background: none; color: var(--navy); }
+.btn-primary { font-size: 15px; padding: 9px 18px; }
+.card-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---- Pairing */
+.pairbox { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 6px; max-width: 640px; }
+ol.plain { padding-left: 18px; margin: 0 0 10px; } ol.plain li { margin: 4px 0; }
+.code-input { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 3px; font-size: 18px; max-width: 260px; text-transform: uppercase; }
+.alert-inline { padding: 2px 6px; border-radius: 4px; }
+.tone-ok { color: var(--ok); background: var(--ok-bg); } .tone-bad { color: var(--bad); background: var(--bad-bg); } .tone-info { color: var(--info); background: var(--info-bg); } .tone-warn { color: var(--warn); background: var(--warn-bg); }
+pre.mono { background: #eef0f3; padding: 6px 8px; border-radius: 4px; white-space: pre-wrap; }
+
+/* ---- Ask */
+.ask-page { display: flex; flex-direction: column; min-height: calc(100vh - 80px); }
+.chat { flex: 1; display: flex; flex-direction: column; gap: 14px; padding-bottom: 12px; }
+.chat-empty .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.turn { display: flex; flex-direction: column; gap: 6px; }
+.bubble { border-radius: 10px; padding: 10px 14px; max-width: 900px; line-height: 1.5; }
+.bubble.q { align-self: flex-end; background: var(--navy); color: #fff; font-weight: 600; }
+.bubble.a { align-self: flex-start; background: #fff; border: 1px solid var(--line); }
+.bubble.a.unknown { border-color: var(--warn); }
+.bubble .answer .indent { padding-left: 18px; color: #2b3340; }
+.bubble .meta { margin-top: 8px; } .bubble .sources { margin-top: 4px; } .bubble .sources a { margin-right: 8px; }
+.chat-input { position: sticky; bottom: 0; display: flex; gap: 8px; background: var(--bg); padding: 10px 0; }
+.chat-input input { flex: 1; font-size: 15px; padding: 9px 12px; }

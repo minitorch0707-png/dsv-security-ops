@@ -1,7 +1,7 @@
 {
   "name": "dsv-security-ops",
-  "version": "0.3.1",
-  "description": "DSV Security Operations — shift reporting (internal pilot)",
+  "version": "0.3.2",
+  "description": "DSV Security Operations \u2014 shift reporting (internal pilot)",
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
@@ -23,7 +23,9 @@
     "bench:ollama": "esbuild scripts/benchmark-ollama.ts --bundle --platform=node --format=cjs --outfile=dist/bench-ollama.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/bench-ollama.cjs",
     "icon": "esbuild scripts/make-icon.ts --bundle --platform=node --format=cjs --outfile=dist/make-icon.cjs --log-level=warning && node dist/make-icon.cjs",
     "sample:forms": "esbuild scripts/make-forms-sample.ts --bundle --platform=node --format=cjs --outfile=dist/forms-sample.cjs --log-level=warning && node --disable-warning=ExperimentalWarning dist/forms-sample.cjs",
-    "guide:form": "esbuild scripts/make-form-guide.ts --bundle --platform=node --format=cjs --outfile=dist/form-guide.cjs --log-level=warning && node dist/form-guide.cjs"
+    "guide:form": "esbuild scripts/make-form-guide.ts --bundle --platform=node --format=cjs --outfile=dist/form-guide.cjs --log-level=warning && node dist/form-guide.cjs",
+    "walkthrough:build": "esbuild test/e2e/seed-walkthrough.ts --bundle --platform=node --format=cjs --outfile=dist/seed-walkthrough.cjs --log-level=warning",
+    "walkthrough": "npm run build && npm run relay:build && npm run walkthrough:build && node test/e2e/walkthrough.e2e.mjs test-results/walkthrough"
   },
   "license": "UNLICENSED",
   "devDependencies": {

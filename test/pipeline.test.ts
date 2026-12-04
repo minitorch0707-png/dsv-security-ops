@@ -168,8 +168,12 @@ describe('synthetic example week (one-page fixture)', () => {
     expect(p.count).toBe(2);
     expect(p.distinctCases).toBe(1);
     expect(facts.identification.completeness).toBe('incomplete');
-    expect(facts.highlights.map((h) => h.text).join(' ')).not.toMatch(/No exceptions reported across/);
-    expect(facts.highlights[0].text).toMatch(/Open urgent/);
+    expect(facts.highlights.map((h) => h.label)).toEqual(['Needs attention', 'Coverage', 'What changed']);
+    expect(facts.highlights[0].text).toMatch(/^URGENT: Exterior lights — .*Reported Mon Nov 23 \d\d:\d\d; no owner recorded; not yet acknowledged\. Plus 1 more unresolved\.$/);
+    expect(facts.highlights[0].refs[0]).toMatch(/-EX-/);
+    expect(facts.highlights[1].text).toMatch(/^18 of 19 expected shifts submitted; missing: Wed Nov 25 afternoon; 1 late; 1 with a check not done\. We don't know what happened on the missing shift\.$/);
+    expect(facts.highlights[1].refs).toEqual([wk.expected.missingSlot]);
+    expect(facts.highlights[2].text).toMatch(/^New: Exterior lights \(on 2 shifts\)\. Next: assign an owner for DSV-BRA-EX-/);
     // Retries and follow-ups did not change coverage.
     expect(c.receivedInputs).toBe(18);
     expect(q(db, "SELECT * FROM exceptions WHERE kind = 'coverage'")).toHaveLength(1);
@@ -179,7 +183,7 @@ describe('synthetic example week (one-page fixture)', () => {
     const db = fresh();
     for (const e of syntheticPriorWeek(cfg)) ingest(db, cfg, e);
     const { facts } = snapshotAndFacts(db, cfg, 'weekly', '2026-11-16', '2026-11-23T18:00:00Z', 'demo');
-    expect(facts.highlights[0].text).toBe('No exceptions reported across 19 of 19 expected shifts.');
+    expect(facts.highlights.map((h) => h.text)).toEqual(['Nothing unresolved. No problems reported in the 19 reports received.', '19 of 19 expected shifts submitted.', 'No new, recurring or resolved issues in this period.']);
   });
 
   it('a partial week is never presented as all clear', () => {
@@ -187,6 +191,10 @@ describe('synthetic example week (one-page fixture)', () => {
     const pri = syntheticPriorWeek(cfg);
     for (const e of pri.slice(0, 10)) ingest(db, cfg, e);
     const { facts } = snapshotAndFacts(db, cfg, 'weekly', '2026-11-16', '2026-11-23T18:00:00Z', 'demo');
-    expect(facts.highlights[0].text).toMatch(/^No exceptions reported in the 10 received reports; 10 of 19 expected shifts accepted \(9 missing\)/);
+    // Missing reports are the top finding when nothing is unresolved, and the "nothing reported" line says how many reports it covers.
+    expect(facts.highlights[0].label).toBe('Coverage');
+    expect(facts.highlights[0].text).toMatch(/^10 of 19 expected shifts submitted; missing: .* and 7 more\. We don't know what happened on the missing shifts\.$/);
+    expect(facts.highlights[1].text).toBe('Nothing unresolved. No problems reported in the 10 reports received.');
+    expect(facts.brief.limitedByCoverage).toBe(true);
   });
 });

@@ -17,7 +17,7 @@ const dd = fs.mkdtempSync(path.join(tmp, 'live-data-')), ud = fs.mkdtempSync(pat
 const app = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', `--user-data-dir=${ud}`, '--password-store=basic', ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env: { ...process.env, DSV_OPS_DATA_DIR: dd, DSV_RELAY_TOKEN: '', DSV_ALLOW_PLAINTEXT_KEYSTORE: '1' }, cwd: process.cwd() });
 const w = await app.firstWindow();
 await w.setViewportSize({ width: 1360, height: 940 }).catch(() => {});
-await w.waitForSelector('text=Status');
+await w.waitForSelector('h1:has-text("Briefing")');
 const call = (m, p) => w.evaluate(([m, p]) => window.dsv.call(m, p), [m, p]);
 
 const pair = await call('relayPair', { baseUrl: base, code });
@@ -68,7 +68,7 @@ const a = rec.intake.answers;
 const check = { guard: a.guard_name, shift: a.shift_type, date: a.shift_start_date, siteGates: a['check.site_gates'], transport: rec.intake.transport, identity: rec.intake.identity_source, submittedUtc: rec.intake.submitted_at_utc, submittedSource: rec.intake.submitted_at_source, deltaSec: Math.round((Date.parse(rec.intake.submitted_at_utc) - Date.parse(submittedAt)) / 1000) };
 log('record:', rec.report.display_id, JSON.stringify(check));
 if (check.shift !== 'weekday_afternoon' || check.siteGates !== 'issue_found' || check.transport !== 'hosted-form' || Math.abs(check.deltaSec) > 120) throw new Error('record fields do not match');
-await w.evaluate(() => (location.hash = '/overview')); await w.reload(); await w.waitForSelector('text=Daily snapshot'); await w.waitForTimeout(800); await shot(w, '03-overview-live');
+await w.evaluate(() => (location.hash = '/briefing')); await w.reload(); await w.waitForSelector('.brief-box'); await w.waitForTimeout(800); await shot(w, '03-overview-live');
 await w.evaluate((id) => (location.hash = `/report/${id}`), rec.report.id); await w.waitForTimeout(1200); await shot(w, '04-record');
 
 const ans = await call('ask', { question: 'What issue did CI Robot report?' });

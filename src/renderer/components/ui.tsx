@@ -3,8 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../api';
 
 export const SLOT_LABEL: Record<string, string> = {
-  pending: 'Pending', missing: 'Missing', complete_on_time: 'On time', complete_late: 'Late', received_validation_issue: 'Needs review',
-  duplicate_review: 'Duplicate review', cancelled: 'Cancelled',
+  pending: 'Still due', missing: 'Missing', complete_on_time: 'On time', complete_late: 'Late', received_validation_issue: 'Under review',
+  duplicate_review: 'Under review (duplicate)', cancelled: 'Cancelled',
 };
 export const SHIFT_LABEL: Record<string, string> = { weekday_morning: 'Weekday morning', weekday_afternoon: 'Weekday afternoon', weekday_overnight: 'Weekday overnight', weekend_day: 'Weekend day', weekend_overnight: 'Weekend overnight' };
 export const CHECK_STATUS_LABEL: Record<string, string> = { good: 'Good', issue_found: 'Issue found', not_applicable: 'Not applicable', not_checked: 'Not checked' };

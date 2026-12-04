@@ -113,6 +113,20 @@ jobs:
           Get-ChildItem "$env:DATA_DIR\briefings" | Format-Table Name, Length
           schtasks /Change /TN "DSV Shift Briefings" /ENABLE
           Stop-Process -Id $relay.Id -Force
+      - name: "Walkthrough on the INSTALLED app: top issue, week coverage, original record, Ask follow-ups, one-page PDF"
+        timeout-minutes: 10
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1
+          npm run walkthrough:build
+          $env:APP_EXE = $env:EXE
+          node test/e2e/walkthrough.e2e.mjs walkthrough-win
+          if ($LASTEXITCODE -ne 0) { throw 'walkthrough failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-walkthrough
+          path: walkthrough-win/*
+          retention-days: 14
       - name: Background job remove (clean uninstall of the task)
         if: always()
         run: |

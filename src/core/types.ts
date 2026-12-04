@@ -116,12 +116,12 @@ export type SlotStatus =
   | 'cancelled';
 
 export const SLOT_STATUS_LABEL: Record<SlotStatus, string> = {
-  pending: 'Pending (not yet due)',
+  pending: 'Still due',
   missing: 'Missing',
-  complete_on_time: 'Complete — on time',
-  complete_late: 'Late received',
-  received_validation_issue: 'Received with validation issues',
-  duplicate_review: 'Duplicate under review',
+  complete_on_time: 'On time',
+  complete_late: 'Late',
+  received_validation_issue: 'Under review',
+  duplicate_review: 'Under review (duplicate)',
   cancelled: 'Cancelled by roster override',
 };
 

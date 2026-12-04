@@ -2,7 +2,9 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { api, setZone } from './api';
-import { Overview } from './pages/Overview';
+import { Briefing } from './pages/Briefing';
+import { Ask } from './pages/Ask';
+import { Ref } from './pages/Ref';
 import { Reports } from './pages/Reports';
 import { Archive } from './pages/Archive';
 import { RecordView } from './pages/Record';
@@ -13,9 +15,9 @@ import { BrandMark } from './components/ui';
 type Who = { user: { upn: string; name: string; roles: string[]; source: string }; environment: 'demo' | 'dsv'; site: { id: string; name: string; zone: string }; archive: { kind: string; label: string; detail: string } };
 
 function useRoute() {
-  const [r, setR] = useState(window.location.hash.slice(1) || '/overview');
+  const [r, setR] = useState(window.location.hash.slice(1) || '/briefing');
   useEffect(() => {
-    const h = () => setR(window.location.hash.slice(1) || '/overview');
+    const h = () => setR(window.location.hash.slice(1) || '/briefing');
     window.addEventListener('hashchange', h);
     const off = window.dsv?.onNavigate?.((route) => { window.location.hash = route; });
     return () => { window.removeEventListener('hashchange', h); off?.(); };
@@ -24,11 +26,11 @@ function useRoute() {
 }
 
 const NAV = [
-  ['/overview', 'Overview'],
-  ['/reports', 'Weekly reports'],
-  ['/archive', 'Shift archive'],
-  ['/exceptions', 'Exceptions'],
-  ['/setup', 'Setup & health'],
+  ['/briefing', 'Briefing'],
+  ['/issues', 'Issues needing attention'],
+  ['/ask', 'Ask'],
+  ['/archive', 'Shift records'],
+  ['/setup', 'Setup'],
 ] as const;
 
 function App() {
@@ -39,9 +41,13 @@ function App() {
   const [, top, a, b] = route.split('/');
   const page = (() => {
     switch (top) {
-      case 'overview': return <Overview />;
+      case 'overview':
+      case 'briefing': return <Briefing tab={a} />;
+      case 'ask': return <Ask />;
+      case 'summary': return <Reports summaryId={a ? decodeURIComponent(a) : undefined} />;
+      case 'ref': return <Ref id={decodeURIComponent(a ?? '')} />;
+      case 'issues': return <Exceptions focus={a ? decodeURIComponent(a) : undefined} />;
       case 'reports': return <Reports id={a ? decodeURIComponent(a) : undefined} />;
-      case 'briefing': return <Reports summaryId={a ? decodeURIComponent(a) : undefined} />;
       case 'archive': return <Archive view={a} arg={b ? decodeURIComponent(b) : undefined} />;
       case 'slot': return <Archive view="slot" arg={a ? decodeURIComponent(a) : undefined} />;
       case 'report': return <RecordView id={decodeURIComponent(a ?? '')} />;
@@ -49,10 +55,10 @@ function App() {
       case 'exception': return <Exceptions focus={a ? decodeURIComponent(a) : undefined} />;
       case 'search': return <Archive view="search" arg={a ? decodeURIComponent(a) : ''} />;
       case 'setup': return <Setup />;
-      default: return <Overview />;
+      default: return <Briefing />;
     }
   })();
-  const activeTop = top === 'report' || top === 'slot' || top === 'search' ? 'archive' : top === 'exception' ? 'exceptions' : top === 'briefing' ? 'reports' : top;
+  const activeTop = top === 'report' || top === 'slot' || top === 'search' || top === 'ref' ? 'archive' : top === 'exception' || top === 'exceptions' ? 'issues' : top === 'overview' || top === 'reports' || top === 'summary' ? 'briefing' : top;
   return (
     <div className="shell">
       <aside className="side" aria-label="Main navigation">
@@ -70,7 +76,7 @@ function App() {
         <div className="topbar">
           <form role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) window.location.hash = `/search/${encodeURIComponent(q.trim())}`; }}>
             <label className="sr-only" htmlFor="gsearch">Search by report, exception or briefing ID</label>
-            <input id="gsearch" placeholder="Find by ID, e.g. DSV-BRA-20261124-03" value={q} onChange={(e) => setQ(e.target.value)} />
+            <input id="gsearch" placeholder="Find a record by ID, e.g. DSV-BRA-20261124-03" value={q} onChange={(e) => setQ(e.target.value)} />
             <button type="submit">Find</button>
           </form>
           {who && who.archive.kind !== 'live' && <div className={`demo-strip arch-${who.archive.kind}`} role="status">{who.archive.label}{who.archive.detail ? ` · ${who.archive.detail}` : ''}</div>}

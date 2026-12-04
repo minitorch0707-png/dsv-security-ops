@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, fmt } from '../api';
 import { Card, Chip, ErrorBox, Modal, RefLink, SHIFT_LABEL, sevTone, Toast, useLoad } from '../components/ui';
+import { ISSUE_STATUS_LABEL } from '../../core/labels';
 
 export function Exceptions({ focus }: { focus?: string }) {
   const review = focus === 'review';
@@ -15,23 +16,22 @@ export function Exceptions({ focus }: { focus?: string }) {
   const rows = (list.data ?? []).filter((e) => !focus || review || e.display_id === focus || e.id === focus);
   return (
     <div className="page">
-      <div className="page-h"><div><h1>Exceptions</h1><p className="sub">Detection, delivery, acknowledgment, assignment and closure are tracked separately. Acknowledging is not closing.</p></div>
-        <div className="actions"><div className="seg">{[['active', 'Active'], ['open', 'Unacknowledged'], ['resolved', 'Resolved'], ['all', 'All']].map(([k, l]) => <button key={k} className={status === k && !focus ? 'on' : ''} onClick={() => { setStatus(k); if (focus) window.location.hash = '/exceptions'; }}>{l}</button>)}</div>
-          <a className={`btn ${review ? '' : 'btn-ghost'}`} href="#/exceptions/review">Review queue ({(queue.data?.reports.length ?? 0)})</a>
+      <div className="page-h"><div><h1>Issues needing attention</h1><p className="sub">Unresolved problems first, most urgent at the top. Acknowledge, assign an owner, add what was done, then resolve. Each issue links to the shift records that reported it.</p></div>
+        <div className="actions"><div className="seg">{[['active', 'Unresolved'], ['open', 'Not yet acknowledged'], ['resolved', 'Resolved'], ['all', 'All']].map(([k, l]) => <button key={k} className={status === k && !focus ? 'on' : ''} onClick={() => { setStatus(k); if (focus) window.location.hash = '/issues'; }}>{l}</button>)}</div>
+          <a className={`btn ${review ? '' : 'btn-ghost'}`} href="#/issues/review">Review queue ({(queue.data?.reports.length ?? 0)})</a>
           <button className="btn-ghost" onClick={() => api('export', { kind: 'exceptions' }).then((r) => r.saved && setToast(`Saved ${r.saved}`))}>Export CSV</button></div></div>
       <ErrorBox error={list.error} />
       {review ? <ReviewQueue data={queue.data} reload={reloadAll} setToast={setToast} /> : <>
         <Card>
-          <table className="tbl"><thead><tr><th>Priority</th><th>Exception</th><th>Kind</th><th>Status</th><th>Owner / due</th><th>Shifts</th><th>Alert</th><th>Timeline</th><th /></tr></thead><tbody>
+          <table className="tbl"><thead><tr><th>Priority</th><th>Issue</th><th>What happened</th><th>Status</th><th>Owner / due</th><th>Shift records</th><th>Timeline</th><th /></tr></thead><tbody>
             {rows.map((e) => <tr key={e.id} className={focus === e.display_id ? 'focusrow' : ''}>
               <td><Chip tone={sevTone(e.severity)}>{e.severity}</Chip></td>
-              <td><RefLink kind="exception" id={e.display_id} /><div className="small">{e.title}</div></td>
-              <td className="small">{e.kind.replace('_', ' ')}<br /><span className="muted">{e.category.replace(/_/g, ' ')}</span></td>
-              <td><Chip tone={e.status === 'resolved' ? 'ok' : e.status === 'open' ? (e.urgent ? 'urgent' : 'bad') : 'warn'}>{e.status.replace('_', ' ')}</Chip></td>
-              <td className="small">{e.owner ?? <span className="muted">unassigned</span>}{e.due_date ? <><br />due {e.due_date}</> : null}</td>
+              <td><div><b>{e.title.replace(/: issue found$/i, '')}</b></div><RefLink kind="exception" id={e.display_id} /></td>
+              <td className="small">{e.detail ? `“${e.detail}”` : <span className="muted">{e.kind === 'coverage' ? 'No start-of-shift report received' : '—'}</span>}</td>
+              <td><Chip tone={e.status === 'resolved' ? 'ok' : e.status === 'open' ? (e.urgent ? 'urgent' : 'bad') : 'warn'}>{ISSUE_STATUS_LABEL[e.status] ?? e.status}</Chip></td>
+              <td className="small">{e.owner ?? <span className="muted">no owner</span>}{e.due_date ? <><br />due {e.due_date}</> : null}</td>
               <td className="small">{e.occurrences.map((o: any) => o.display_id ? <div key={o.report_id}><RefLink kind="report" id={o.display_id} /></div> : <div key={o.slot_key}><RefLink kind="slot" id={o.slot_key}>{o.slot_key.split('|').slice(1, 3).join(' ')}</RefLink></div>)}</td>
-              <td className="small">{e.notifications.map((n: any) => <div key={n.id}><Chip tone={n.state.startsWith('delivered') ? 'ok' : n.state === 'queued' || n.state === 'sending' ? 'info' : 'bad'}>{n.state.replace(/_/g, ' ')}</Chip>{n.last_error ? <div className="muted">{n.last_error}</div> : null}</div>)}{!e.notifications.length && <span className="muted">none</span>}</td>
-              <td className="small">detected {fmt(e.first_seen_utc)}{e.acknowledged_at_utc && <><br />ack {fmt(e.acknowledged_at_utc)} by {e.acknowledged_by}</>}{e.resolved_at_utc && <><br />closed {fmt(e.resolved_at_utc)} by {e.resolved_by}</>}</td>
+              <td className="small">reported {fmt(e.first_seen_utc)}{e.acknowledged_at_utc && <><br />ack {fmt(e.acknowledged_at_utc)} by {e.acknowledged_by}</>}{e.resolved_at_utc && <><br />closed {fmt(e.resolved_at_utc)} by {e.resolved_by}</>}</td>
               <td className="rowact">
                 {e.status === 'open' && <button onClick={() => act(e.id, 'acknowledge')}>Acknowledge</button>}
                 {e.status !== 'resolved' && <button className="btn-ghost" onClick={() => setModal({ kind: 'assign', exc: e })}>Assign</button>}
@@ -41,15 +41,15 @@ export function Exceptions({ focus }: { focus?: string }) {
                 <button className="btn-ghost" onClick={() => setModal({ kind: 'history', exc: e })}>History</button>
               </td></tr>)}
           </tbody></table>
-          {!rows.length && <p className="muted">No exceptions in this view.</p>}
+          {!rows.length && <p className="muted">{status === 'active' ? 'Nothing unresolved.' : 'No issues in this view.'}</p>}
         </Card>
-        <Card title="Notification delivery (outbox)">
+        <details className="small"><summary>Advanced: alert delivery log</summary><Card title="Notification delivery (outbox)">
           <p className="muted small">Production urgent alerts are sent by the Microsoft 365 flow and continue while this app is closed. Uncertain deliveries are never retried blindly — reconcile them here.</p>
           <table className="tbl"><thead><tr><th>Exception</th><th>Channel</th><th>State</th><th>Attempts</th><th>Last error</th><th>Updated</th><th /></tr></thead><tbody>
             {(outbox.data ?? []).map((n) => <tr key={n.id}><td>{n.display_id ? <RefLink kind="exception" id={n.display_id} /> : n.notification_key}</td><td>{n.channel}</td><td><Chip tone={n.state.startsWith('delivered') ? 'ok' : n.state === 'uncertain' || n.state === 'failed' ? 'bad' : 'info'}>{n.state.replace(/_/g, ' ')}</Chip></td><td>{n.attempts}</td><td className="small">{n.last_error}</td><td>{fmt(n.updated_at_utc)}</td>
               <td>{(n.state === 'uncertain' || n.state === 'failed') && <><button className="btn-ghost" onClick={() => api('reconcileNotification', { id: n.id, decision: 'mark_delivered', note: 'Confirmed received in channel' }).then(reloadAll)}>Mark delivered</button><button className="btn-ghost" onClick={() => api('reconcileNotification', { id: n.id, decision: 'retry', note: 'Not received; retry' }).then(reloadAll)}>Retry</button></>}</td></tr>)}
           </tbody></table>
-        </Card>
+        </Card></details>
       </>}
       {modal?.kind === 'assign' && <AssignModal exc={modal.exc} onClose={() => setModal(null)} onSave={(owner, dueDate) => act(modal.exc.id, 'assign', { owner, dueDate: dueDate || undefined })} />}
       {(modal?.kind === 'resolve' || modal?.kind === 'progress') && <NoteModal title={modal.kind === 'resolve' ? `Resolve ${modal.exc.display_id}` : `Progress note — ${modal.exc.display_id}`} evidence={modal.kind === 'resolve'} onClose={() => setModal(null)} onSave={(note, evidence) => act(modal.exc.id, modal.kind, { note, evidence: evidence || undefined })} />}

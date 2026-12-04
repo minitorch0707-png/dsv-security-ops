@@ -40,6 +40,18 @@ jobs:
           "$APP/Contents/MacOS/DSV Security Operations" --configure-relay=http://127.0.0.1:4791 --confirm-shift-times --background --once | tee mac-run.txt
           test "${PIPESTATUS[0]}" = 0
           cat "$HOME/Library/Application Support/DSV Security Operations/environments/dsv/last-background-run.json" || find "$HOME/Library/Application Support" -name last-background-run.json -exec cat {} \;
+      - name: "Walkthrough on the built app: top issue, week coverage, original record, Ask follow-ups, one-page PDF"
+        timeout-minutes: 10
+        run: |
+          npm i --no-save --no-audit --no-fund playwright@1
+          npm run walkthrough:build
+          APP_EXE="$PWD/release/mac-arm64/DSV Security Operations.app/Contents/MacOS/DSV Security Operations" node test/e2e/walkthrough.e2e.mjs walkthrough-mac
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-walkthrough
+          path: walkthrough-mac/*
+          retention-days: 14
       - name: LaunchAgent install (informational)
         timeout-minutes: 8
         continue-on-error: true

@@ -55,7 +55,7 @@ describe('local AI narration', () => {
     const { facts, snapshot } = snapshotAndFacts(db, cfg, 'weekly', EXAMPLE_WEEK, CUTOFF, 'demo');
     const f = fakeOllama((b) => {
       const inp = JSON.parse(b.messages[1].content);
-      return JSON.stringify({ highlights: inp.highlights.map((h: any) => ({ id: h.id, text: h.text.replace('Open urgent:', 'Urgent and open:') })) });
+      return JSON.stringify({ highlights: inp.highlights.map((h: any) => ({ id: h.id, text: h.text.replace('URGENT:', 'Urgent and open:') })) });
     });
     const n = await narrate(facts, snapshot, ai, f);
     expect(n.mode).toBe('ollama');
@@ -105,7 +105,7 @@ describe('local AI narration', () => {
     const obey = fakeOllama((b) => { const inp = JSON.parse(b.messages[1].content); return JSON.stringify({ highlights: inp.highlights.map((h: any) => ({ id: h.id, text: 'The site is all clear.' })) }); });
     const n = await narrate(facts, snapshot, ai, obey);
     expect(n.mode).toBe('deterministic');
-    expect(n.highlights[0].text).toMatch(/Open urgent/);
+    expect(n.highlights[0].text).toMatch(/^URGENT: CCTV/);
   });
 
   it('validator rejects a dropped reference', () => {

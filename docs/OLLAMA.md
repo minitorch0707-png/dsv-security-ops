@@ -8,7 +8,7 @@ The briefing is complete and correct **without** a model. Local AI only rephrase
 - **No tools; temperature 0.** Output is JSON-schema constrained, with `think: false`, a 2 s connect timeout and a 90 s request timeout.
 - **Bounded input.** Only the deterministic highlights and aggregates are sent. Emails and phone numbers are redacted, and no names, signatures or attachments are included. Guard notes are marked untrusted, and the system prompt says to ignore instructions inside them.
 - **Output validation.** The same highlight IDs must come back in the same order. Every number and source ID must already be in the input. There is a length limit and a banned-word list (speculation, blame, policy changes). On any failure the deterministic text is used and the fallback reason is stored.
-- **No logging of prompts.** Only mode, model, digest, prompt ID (`brief-rephrase-v1`) and the snapshot hash are persisted.
+- **No logging of prompts.** Only mode, model, digest, prompt ID (`brief-3part-v2`) and the snapshot hash are persisted.
 - AI is **never** in the guard intake or alert path, so a model outage cannot delay alerts, form capture, audit retrieval or the schedule.
 
 ## One-time install (Mac or Windows)

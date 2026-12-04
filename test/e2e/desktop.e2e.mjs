@@ -26,10 +26,10 @@ try {
   const app = await electron.launch({ executablePath: createRequire(import.meta.url)('electron'), args: ['.', `--user-data-dir=${ud}`, ...(process.getuid?.() === 0 ? ['--no-sandbox'] : [])], env: { ...process.env, DSV_OPS_DATA_DIR: dd, DSV_RELAY_TOKEN: TOKEN }, cwd: process.cwd() });
   const w = await app.firstWindow();
   await w.setViewportSize({ width: 1360, height: 940 }).catch(() => {});
-  await w.waitForSelector('text=Status');
+  await w.waitForSelector('h1:has-text("Briefing")');
   const empty = await w.evaluate(async () => { const o = await window.dsv.call('overview'); return { env: o.environment, briefing: o.briefing, records: o.records, live: o.live, configured: o.relay.configured }; });
   if (empty.env !== 'dsv' || empty.briefing || empty.records !== 0 || empty.configured || empty.live.daily) throw new Error('must start empty: ' + JSON.stringify(empty));
-  await w.waitForSelector('text=hosted form is not set up yet');
+  await w.waitForSelector('text=not connected to this computer yet');
   await shot(w, '01-empty-not-configured');
 
   // 3) connect (Setup → Hosted form): connection test, then the QR immediately
@@ -82,10 +82,9 @@ try {
   const cyc = await w.evaluate(() => window.dsv.call('runCycle'));
   log('cycle:', JSON.stringify({ ingested: cyc.sync.ingested, ok: cyc.sync.ok, live: cyc.liveRebuilt }));
   if (!cyc.sync.ok || cyc.sync.ingested !== 1 || !cyc.liveRebuilt?.length) throw new Error('submission did not arrive / live briefings not built');
-  await w.evaluate(() => (location.hash = '/overview'));
+  await w.evaluate(() => (location.hash = '/briefing'));
   await w.reload();
-  await w.waitForSelector('text=Live briefings');
-  await w.waitForSelector('text=Daily snapshot');
+  await w.waitForSelector('.brief-box');
   await w.waitForTimeout(800);
   await shot(w, '06-overview-live');
   const ov = await w.evaluate(() => window.dsv.call('overview'));
@@ -97,8 +96,9 @@ try {
   if (!ans.established || !ans.sources.length) throw new Error('chat did not ground: ' + JSON.stringify(ans));
   const unk = await w.evaluate(() => window.dsv.call('ask', { question: 'What colour was the visitor badge in bay 12?' }));
   if (unk.established || unk.sources.length) throw new Error('chat invented an answer');
-  await w.getByLabel('Ask about reports').fill('Which checks had issues?');
-  await w.getByRole('button', { name: 'Ask', exact: true }).click();
+  await w.evaluate(() => (location.hash = '/ask'));
+  await w.fill('#askq', 'Which checks had issues?');
+  await w.press('#askq', 'Enter');
   await w.waitForSelector('text=Sources:');
   await shot(w, '07-ask');
 

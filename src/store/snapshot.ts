@@ -60,7 +60,12 @@ export function buildSnapshot(db: DB, cfg: SiteConfig, cadence: 'weekly' | 'dail
     const carriedOver = inPeriod.length === 0 && openAtCutoff && e.first_seen_utc < periodStartUtc && e.kind === 'security';
     if (!inPeriod.length && !carriedOver) continue;
     const nrow = db.prepare("SELECT state FROM notification_outbox WHERE exception_id = ? ORDER BY created_at_utc LIMIT 1").get(e.id) as Row | undefined;
+    // Earlier cases of the same check (anywhere in the archive): lets the briefing say "this happened before".
+    const earlier = e.kind === 'security' && e.check_key
+      ? (db.prepare("SELECT display_id, first_seen_utc, status FROM exceptions WHERE check_key = ? AND kind = 'security' AND first_seen_utc < ? ORDER BY first_seen_utc").all(e.check_key, e.first_seen_utc) as Row[])
+      : [];
     exceptions.push({
+      ...(earlier.length ? { earlier: earlier.map((x) => ({ displayId: x.display_id, firstSeenUtc: x.first_seen_utc })) } : {}),
       id: e.id, displayId: e.display_id, kind: e.kind, category: e.category, checkKey: e.check_key, severity: e.severity, urgent: !!e.urgent, title: e.title,
       // Status as of cutoff (a later resolution does not rewrite a frozen period).
       status: resolvedByCutoff ? 'resolved' : e.status === 'resolved' ? 'open' : e.status,

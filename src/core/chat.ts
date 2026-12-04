@@ -13,9 +13,9 @@ import type { DB } from '../store/db';
 export type ChatRecord = { id: string; displayId: string; date: string | null; shift: string | null; kind: string; status: string; timeliness: string; who: string | null; issues: string[]; badChecks: string[]; notes: string; text: string };
 export type ChatAnswer = { answer: string; sources: { displayId: string; id: string }[]; mode: 'ollama' | 'deterministic'; established: boolean; fallbackReason: string | null; considered: number };
 
-const STOP = new Set('the a an and or of to in on at for is are was were what which who when where how many any did does do show tell me about all with from that this there their it its be by as has have had been'.split(' '));
-const GENERIC = new Set('issue issues problem problems broken fail failed failure fault faulty damaged damage late missing urgent concern concerns discrepancy report reports shift shifts check checks checked week weekly daily day today yesterday guard guards happened reported submitted record records status any'.split(' '));
-const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\-\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+export const STOP = new Set('the a an and or of to in on at for is are was were what which who when where how many any did does do show tell me about all with from that this there their it its be by as has have had been'.split(' '));
+export const GENERIC = new Set('issue issues problem problems broken fail failed failure fault faulty damaged damage late missing urgent concern concerns discrepancy report reports shift shifts check checks checked week weekly daily day today yesterday guard guards happened reported submitted record records status any'.split(' '));
+export const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9\-\s]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
 
 export function loadRecords(db: DB, limit = 1500): ChatRecord[] {
   const rows = db.prepare('SELECT id, display_id, kind, status, timeliness, service_date, shift_start_date, shift_type, responder_name, submitted_at_utc, normalized_json FROM shift_reports ORDER BY submitted_at_utc DESC LIMIT ?').all(limit) as any[];

@@ -56,45 +56,71 @@ function HostedForm({ s, onToast, reload }: { s: any; onToast: (m: string) => vo
   const [key, setKey] = useState('');
   const [useKey, setUseKey] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const [steps, setSteps] = useState<{ step: string; ok: boolean; detail: string }[] | null>(null);
   const connected = s.relay.configured && s.relay.hasToken;
+  const [open, setOpen] = useState(!connected);
+  const clean = code.replace(/[^0-9A-Z]/gi, '').toUpperCase();
   const pair = async () => {
-    setBusy(true); setSteps(null);
-    try { const r = await api('relayPair', { baseUrl: url, code }); setSteps(r.steps); setCode(''); onToast('Paired. The QR is ready below.'); reload(); }
-    catch (e) { onToast((e as Error).message); } finally { setBusy(false); }
+    setBusy(true); setSteps(null); setErr(null);
+    try { await api('relayPair', { baseUrl: url, code: clean }); setCode(''); setOpen(false); onToast('Paired. This computer now collects the form responses automatically.'); reload(); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const saveKey = async () => {
-    setBusy(true); setSteps(null);
+    setBusy(true); setSteps(null); setErr(null);
     try {
       const t = await api('relayTest', { baseUrl: url, token: key || undefined });
       setSteps(t.steps);
-      if (!t.ok) { onToast('The connection test failed — nothing was saved. See the steps below.'); return; }
+      if (!t.ok) { setErr('The connection test failed — nothing was saved. See the steps below.'); return; }
       await api('relaySave', { baseUrl: url, token: key || undefined });
-      setKey(''); onToast('Connected. The QR is ready below.'); reload();
-    } catch (e) { onToast((e as Error).message); } finally { setBusy(false); }
+      setKey(''); setOpen(false); onToast('Connected.'); reload();
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  const pilot = /pilot/i.test(s.relay.label ?? '');
+  const pilot = /pilot|test/i.test(s.relay.label ?? '');
+  const sy = s.health.sync;
+  const incoming = !connected ? null
+    : sy.consecutiveFailures > 0 ? { tone: 'bad', text: `Not collecting right now — the last check failed: ${sy.lastError}` }
+    : !sy.lastSuccessUtc ? { tone: 'info', text: 'Connected. The first check for responses runs within 5 minutes.' }
+    : s.counts.records === 0 ? { tone: 'info', text: `Connected and checking every 5 minutes (last check ${fmt(sy.lastSuccessUtc)}). No responses yet — submit a test from a phone.` }
+    : { tone: 'ok', text: `Yes — ${s.counts.records} response(s) received, the latest ${fmt(s.lastRecordUtc)}. Last check ${fmt(sy.lastSuccessUtc)}.` };
+  const os = navigator.userAgent.includes('Mac') ? 'the Mac Keychain' : navigator.userAgent.includes('Windows') ? 'Windows protected storage' : 'the system key store';
   return (
-    <Card title={<>Hosted form {connected ? <Chip tone={pilot ? 'warn' : 'ok'}>{pilot ? 'connected — PILOT form' : 'connected'}</Chip> : <Chip tone="warn">not connected</Chip>}</>}>
-      {connected && <table className="tbl small" style={{ marginBottom: 10 }}><tbody>
-        <tr><th>Connected form</th><td>{s.relay.label ?? 'unlabelled relay'}</td></tr>
-        <tr><th>Address</th><td className="mono">{s.relay.formUrl}</td></tr>
-        <tr><th>Paired</th><td>{s.relay.pairedAtUtc ? fmt(s.relay.pairedAtUtc) : 'with a feed key'}</td></tr>
-        <tr><th>Last successful sync</th><td>{s.health.sync.lastSuccessUtc ? fmt(s.health.sync.lastSuccessUtc) : 'not yet'}</td></tr>
-      </tbody></table>}
-      <p className="small muted">{connected ? 'To switch to another form (for example the manager-owned one), enter its address and a new pairing code.' : 'Enter the form address and the one-time pairing code you were given. This computer creates its own private feed key and keeps it in the operating system\'s secure storage; the code stops working after one use.'}</p>
-      <label className="field">Form address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://dsv-shift-form.example.workers.dev" /></label>
-      {!useKey ? <>
-        <label className="field">Pairing code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="XXXXX-XXXXX" autoComplete="off" style={{ fontFamily: 'monospace', letterSpacing: 2 }} /></label>
-        <button onClick={pair} disabled={busy || !url.trim() || code.replace(/[^0-9A-Z]/gi, '').length !== 10}>{busy ? 'Pairing…' : 'Pair this computer'}</button>
-        <button className="btn-ghost" style={{ marginLeft: 8 }} onClick={() => setUseKey(true)}>Use a feed key instead</button>
-      </> : <>
-        <label className="field">Feed key {s.relay.hasToken ? <span className="muted">(saved — leave empty to keep it)</span> : null}<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.relay.hasToken ? '••••••••••••••••' : 'paste the key'} /></label>
-        <button onClick={saveKey} disabled={busy || !url.trim() || (!key && !s.relay.hasToken)}>{busy ? 'Testing…' : 'Test connection and save'}</button>
-        <button className="btn-ghost" style={{ marginLeft: 8 }} onClick={() => setUseKey(false)}>Use a pairing code</button>
+    <Card title={<>Connect the guard form {connected ? <Chip tone={pilot ? 'warn' : 'ok'}>{pilot ? 'connected — PILOT form' : 'connected'}</Chip> : <Chip tone="warn">not connected</Chip>}</>}>
+      {connected && <>
+        <table className="tbl" style={{ marginBottom: 10 }}><tbody>
+          <tr><th>Connected form</th><td>{s.relay.label ?? 'unlabelled form'}<div className="small mono">{s.relay.formUrl}</div></td></tr>
+          <tr><th>Responses coming in?</th><td><span className={`alert-inline tone-${incoming!.tone}`}>{incoming!.text}</span></td></tr>
+          <tr><th>Paired</th><td>{s.relay.pairedAtUtc ? fmt(s.relay.pairedAtUtc) : 'with a feed key'}</td></tr>
+        </tbody></table>
+        <FormQr refreshKey={s.relay.baseUrl + String(s.relay.pairedAtUtc)} />
+        <p className="small"><b>Guards never need a code.</b> They scan this QR (or open the link) and fill in the form on their phone. Urgent problems: phone or radio the supervisor directly.</p>
+        {!open && <button className="btn-link small" onClick={() => setOpen(true)}>Connect a different form…</button>}
       </>}
-      {steps && <ul className="small" style={{ marginTop: 8 }}>{steps.map((x, i) => <li key={i}><Chip tone={x.ok ? 'ok' : 'bad'}>{x.ok ? 'ok' : 'failed'}</Chip> {x.step} — {x.detail}</li>)}</ul>}
-      {connected && <div style={{ marginTop: 12 }}><FormQr refreshKey={s.relay.baseUrl + String(s.relay.pairedAtUtc)} /></div>}
+      {open && <div className="pairbox">
+        {!connected && <ol className="plain small">
+          <li><b>Guards never need a code.</b> They scan the QR on the wall and fill in the form on their phone.</li>
+          <li><b>This computer is connected once</b>, so it can collect those responses privately. The person who owns the form makes a one-time <b>pairing code</b> for you.</li>
+          <li>Enter the form address and the code, then press <b>Pair this computer</b>. The code works once and then expires. This computer makes its own private key and keeps it in {os} — the key is never shown or sent anywhere.</li>
+        </ol>}
+        {connected && <p className="small">Switching forms (for example from the pilot to the manager's own form)? Enter the new address and a new pairing code. Records from a different form must be exported and cleared first, so pilot and live records never mix.</p>}
+        <label className="field">Form address<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://dsv-shift-form.example.workers.dev" /></label>
+        {!useKey ? <>
+          <label className="field">Pairing code<input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCDE-12345" autoComplete="off" spellCheck={false} className="code-input" aria-describedby="code-help" /></label>
+          <p id="code-help" className="small muted" style={{ marginTop: -4 }}>10 letters and numbers, from the form owner. The dash is optional.</p>
+          <button className="btn-primary" onClick={pair} disabled={busy || !url.trim() || clean.length !== 10}>{busy ? 'Pairing…' : 'Pair this computer'}</button>
+        </> : <>
+          <label className="field">Feed key {s.relay.hasToken ? <span className="muted">(saved — leave empty to keep it)</span> : null}<input type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={s.relay.hasToken ? '••••••••••••••••' : 'paste the key'} /></label>
+          <button onClick={saveKey} disabled={busy || !url.trim() || (!key && !s.relay.hasToken)}>{busy ? 'Testing…' : 'Test connection and save'}</button>
+        </>}
+        {err && <div className="alert alert-bad small" role="alert" style={{ marginTop: 10 }}>{err}</div>}
+        {steps && <ul className="small" style={{ marginTop: 8 }}>{steps.map((x, i) => <li key={i}><Chip tone={x.ok ? 'ok' : 'bad'}>{x.ok ? 'ok' : 'failed'}</Chip> {x.step} — {x.detail}</li>)}</ul>}
+        <details className="small" style={{ marginTop: 10 }}><summary>For the form owner: how to make a pairing code</summary>
+          <p>On the computer where the form was deployed (signed in to the Cloudflare account that owns it), in the project folder run:</p>
+          <pre className="mono">npm run relay:pair-code -- --minutes 60 --label "Manager PC"</pre>
+          <p>It prints a code like <span className="mono">ABCDE-12345</span>. Give it to the person setting up this computer. Each code works once; make a new one for each computer. To disconnect every computer: <span className="mono">npm run relay:pair-code -- --revoke-all</span>.</p>
+          <p><button className="btn-link" onClick={() => setUseKey((x) => !x)}>{useKey ? 'Use a pairing code instead' : 'Advanced: use a feed key instead of a code'}</button></p>
+        </details>
+      </div>}
     </Card>
   );
 }
@@ -126,15 +152,16 @@ export function Setup() {
   const tone = (ok: boolean) => (ok ? 'ok' : 'bad');
   return (
     <div className="page">
-      <div className="page-h"><div><h1>Setup &amp; health</h1><p className="sub">Environment <b>{s.environment === 'demo' ? 'DEMO (synthetic)' : 'DSV'}</b> · data folder <code>{s.dataDir}</code></p></div>
+      <div className="page-h"><div><h1>Setup</h1><p className="sub">Environment <b>{s.environment === 'demo' ? 'DEMO (synthetic)' : 'DSV'}</b> · data folder <code>{s.dataDir}</code></p></div>
         <div className="actions"></div></div>
 
       <HostedForm s={s} onToast={setToast} reload={reload} />
 
       <div className="grid-2">
-        <Card title="Archive status">
+        <Card title="Status" actions={<><button className="btn-ghost" onClick={() => api('runCycle').then((x) => { setToast(x.sync.ok ? `Checked: ${x.sync.ingested} new response(s)` : `Check failed: ${x.sync.errors[0]}`); reload(); }).catch((e) => setToast(e.message))}>Check now</button><button className="btn-ghost" onClick={() => api('exportArchive').then((x) => setToast(x.saved ? `Archive saved: ${x.saved}` : 'Cancelled')).catch((e) => setToast(e.message))}>Export archive</button></>}>
           <table className="tbl"><tbody>
             <tr><th>Records in the archive</th><td>{s.counts.records} response(s) · {s.counts.imports} import(s)</td></tr>
+            <tr><th>Next scheduled check</th><td>{h.heartbeat?.nextScheduledUtc ? fmt(h.heartbeat.nextScheduledUtc) : 'after the first cycle'}</td></tr>
             <tr><th>Last successful sync</th><td>{h.sync.lastSuccessUtc ? fmt(h.sync.lastSuccessUtc) : 'never'}{h.sync.lastError ? <div className="small" style={{ color: 'var(--bad)' }}>{h.sync.lastError}</div> : null}</td></tr>
             <tr><th>Last briefing</th><td>{h.lastPublication ? `${h.lastPublication.summaryId} rev ${h.lastPublication.revision} · ${h.lastPublication.state} · ${fmt(h.lastPublication.generatedAtUtc)}` : 'none yet'}</td></tr>
             <tr><th>Briefing wording</th><td><Chip tone={s.ai.ok ? 'ok' : 'muted'}>{s.ai.ok ? 'Local AI (Ollama) + deterministic facts' : 'Deterministic template'}</Chip><div className="small muted">{s.ai.detail}</div></td></tr>
