@@ -69,8 +69,8 @@ type Handler = (rt: Runtime, p: any, user: User, host: HostServices) => unknown;
 const M: Record<string, { role: Role; fn: Handler }> = {};
 const def = (name: string, role: Role, fn: Handler) => { M[name] = { role, fn }; };
 
-export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollamaInstalled()): Promise<AiDiagnosis> {
-  const h = await aiHealth(rt.app.ai);
+export async function aiDiagnosis(rt: Runtime, installed: boolean | null = ollamaInstalled(), status?: Awaited<ReturnType<typeof aiHealth>>): Promise<AiDiagnosis> {
+  const h = status ?? await aiHealth(rt.app.ai);
   const row = rt.db.prepare('SELECT narrative_json, generated_at_utc FROM publications ORDER BY generated_at_utc DESC LIMIT 1').get() as Row | undefined;
   let last: { mode: string; fallbackReason?: string | null; at?: string | null } | null = null;
   if (row) { try { const n = JSON.parse(row.narrative_json); last = { mode: n.mode, fallbackReason: n.fallbackReason ?? null, at: row.generated_at_utc }; } catch { /* ignore */ } }
@@ -110,8 +110,9 @@ def('overview', 'viewer', async (rt, _p, _u, host) => {
   const live = snapshotAndFacts(rt.db, rt.site, 'weekly', curWeek, new Date().toISOString(), rt.env);
   const urgent = rt.db.prepare("SELECT id, display_id, title, severity, status, category, first_seen_utc, owner FROM exceptions WHERE urgent = 1 AND status != 'resolved' ORDER BY first_seen_utc DESC").all();
   const review = Number((rt.db.prepare("SELECT COUNT(*) c FROM shift_reports WHERE status IN ('needs_review','duplicate_review')").get() as Row).c);
+  const ai = await aiHealth(rt.app.ai);
   return {
-    environment: rt.env, health: health(rt), ai: await aiHealth(rt.app.ai), aiDiag: await aiDiagnosis(rt),
+    environment: rt.env, health: health(rt), ai, aiDiag: await aiDiagnosis(rt, undefined, ai),
     briefing: pub ? (() => { const f = JSON.parse(pub.facts_json); let hl = null; try { hl = JSON.parse(pub.narrative_json).highlights ?? null; } catch { /* old */ } return { id: pub.id, summaryId: pub.summary_id, revision: pub.revision, generatedAtUtc: pub.generated_at_utc, state: pub.state, mode: pub.mode, periodStart: pub.period_start, periodEnd: f.identification?.periodEnd, facts: f, brief: f.brief ?? null, highlights: f.brief ? hl : null, coverage: summarizeCoverage(f), html: pub.html }; })() : null,
     openIssues: Number((rt.db.prepare("SELECT COUNT(*) c FROM exceptions WHERE status != 'resolved' AND kind != 'coverage'").get() as Row).c),
     expectedBriefing: (() => { const due = scheduledRunUtc(rt.site, lastWeek); const p = new Date().toISOString() < due ? lastWeek : curWeek; return { periodStart: p, scheduledUtc: scheduledRunUtc(rt.site, p) }; })(),
@@ -320,6 +321,7 @@ def('relayPair', 'admin', async (rt, p, user, host) => {
   a.relay = { baseUrl: base, label: t.label ?? r.label, pairedAtUtc: new Date().toISOString() }; a.sync.source = 'relay';
   rt.saveApp(a, user.upn);
   rt.db.prepare('INSERT INTO audit_events (at_utc, actor, action, entity_type, entity_id, details_json) VALUES (?,?,?,?,?,?)').run(new Date().toISOString(), user.upn, 'relay_paired', 'settings', 'relay', JSON.stringify({ baseUrl: base, label: a.relay.label }));
+  void runCycle(rt, { trigger: 'manual', holder: `desktop:${process.pid}` }).catch(() => { /* The scheduled cycle will retry. */ });
   return { ...relayInfo(rt, host), steps: t.steps };
 });
 /** Turns the relay's answer into what to do next, in plain words. */
