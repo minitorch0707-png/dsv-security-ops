@@ -37,13 +37,17 @@ jobs:
           if (-not $exe) { throw 'installed exe not found' }
           "EXE=$($exe.FullName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "Installed: $($exe.FullName)"
-      - name: Start local relay (public form + private feed)
+      - name: Relay helper and smoke check (public form up, private feed refuses without the key)
         run: |
+          @'
           $env:PORT='4791'; $env:HOST='127.0.0.1'; $env:RELAY_DB="$env:RUNNER_TEMP\relay.sqlite"
-          Start-Process node -ArgumentList 'dist/relay.cjs' -RedirectStandardOutput relay.out.txt -RedirectStandardError relay.err.txt -WindowStyle Hidden
-          for ($i=0; $i -lt 40; $i++) { try { if ((Invoke-WebRequest http://127.0.0.1:4791/api/health -UseBasicParsing).StatusCode -eq 200) { break } } catch { Start-Sleep -Milliseconds 250 } }
-          (Invoke-WebRequest http://127.0.0.1:4791/f -UseBasicParsing).StatusCode
-          try { Invoke-WebRequest http://127.0.0.1:4791/api/feed -UseBasicParsing } catch { "feed without key -> HTTP $($_.Exception.Response.StatusCode.value__) (expected 401)" }
+          $script:relay = Start-Process node -ArgumentList 'dist/relay.cjs' -PassThru -WindowStyle Hidden
+          for ($i=0; $i -lt 60; $i++) { try { if ((Invoke-WebRequest http://127.0.0.1:4791/api/health -UseBasicParsing).StatusCode -eq 200) { break } } catch { Start-Sleep -Milliseconds 250 } }
+          '@ | Set-Content -Encoding utf8 start-relay.ps1
+          . ./start-relay.ps1
+          "form HTTP " + (Invoke-WebRequest http://127.0.0.1:4791/f -UseBasicParsing).StatusCode
+          try { Invoke-WebRequest http://127.0.0.1:4791/api/feed -UseBasicParsing | Out-Null; throw 'feed answered without a key' } catch { if ($_.Exception.Response) { "feed without key -> HTTP $($_.Exception.Response.StatusCode.value__) (expected 401)" } else { throw } }
+          Stop-Process -Id $relay.Id -Force
       - name: Helper for submissions
         run: |
           @'
@@ -68,6 +72,7 @@ jobs:
         timeout-minutes: 8
         run: |
           if (Get-Process -Name 'DSV Security Operations' -ErrorAction SilentlyContinue) { throw 'app window/process is running' }
+          . ./start-relay.ps1
           node submit.mjs 2 S1
           # The scheduled task reads the key from the OS environment of the user session; set it as a persistent user variable for this CI user only.
           [Environment]::SetEnvironmentVariable('DSV_RELAY_TOKEN', $env:FEED_TOKEN, 'User')
@@ -78,13 +83,15 @@ jobs:
           Get-Content $f.FullName
           "DATA_DIR=$($f.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           schtasks /Query /TN "DSV Shift Briefings" /V /FO LIST | Select-String 'Last Result|Last Run Time'
+          Stop-Process -Id $relay.Id -Force
           if (-not $ok) { throw 'scheduled task did not ingest the submissions' }
           if (-not $j.sync.ok -or $j.records -ne 2 -or -not ($j.liveRebuilt -contains 'daily')) { throw 'sync/live briefing result unexpected' }
       - name: "Scenario 2: downtime backlog + restart catch-up (fresh process after the weekly cutoff) produces the final weekly HTML + PDF"
         timeout-minutes: 8
         run: |
           schtasks /Change /TN "DSV Shift Briefings" /DISABLE
-          node submit.mjs 3 S2          # arrives while nothing is running
+          . ./start-relay.ps1          # relay is the hosted service; it keeps its data while the app is down
+          node submit.mjs 3 S2          # arrives while no app/background job is running
           Start-Sleep 2
           if (Get-Process -Name 'DSV Security Operations' -ErrorAction SilentlyContinue) { throw 'app process is running' }
           $env:DSV_RELAY_TOKEN=$env:FEED_TOKEN; $env:DSV_ALLOW_TEST_CLOCK='1'
@@ -102,6 +109,7 @@ jobs:
           if (-not ($j.savedFiles | Where-Object { $_ -like '*.pdf' })) { throw 'final weekly PDF was not saved' }
           Get-ChildItem "$env:DATA_DIR\briefings" | Format-Table Name, Length
           schtasks /Change /TN "DSV Shift Briefings" /ENABLE
+          Stop-Process -Id $relay.Id -Force
       - name: Background job remove (clean uninstall of the task)
         if: always()
         run: |
