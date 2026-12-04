@@ -52,10 +52,11 @@ export function queueBriefingEmails(rt: Runtime, o: { now: string; newForms: num
   const site = rt.site.displayName;
   let n = 0;
   if (c.alerts && to.length) {
-    const fresh = rt.db.prepare(`SELECT e.*, r.display_id report, r.normalized_json nj, r.shift_type, r.shift_start_date, i.responder_name guard FROM exceptions e
+    const fresh = rt.db.prepare(`SELECT e.*, r.display_id report, r.normalized_json nj, r.shift_type, r.shift_start_date, i.responder_name guard, i.response_id FROM exceptions e
       LEFT JOIN shift_reports r ON r.id = e.first_report_id LEFT JOIN intake_records i ON i.id = r.intake_id
-      WHERE e.kind = 'security' AND e.first_seen_utc >= ? AND NOT EXISTS (SELECT 1 FROM notification_outbox n WHERE n.notification_key = 'email:alert:' || e.id) ORDER BY e.first_seen_utc LIMIT 20`).all(c.enabledAtUtc ?? o.now) as any[];
-    for (const e of fresh) n += +enqueue(rt, `email:alert:${e.id}`, alertMail(rt, e, to), o.now);
+      WHERE e.kind = 'security' AND e.first_seen_utc >= ? AND NOT EXISTS (SELECT 1 FROM notification_outbox n WHERE n.notification_key = 'email:alert:' || coalesce(i.response_id, e.id) || ':' || e.case_key) ORDER BY e.first_seen_utc LIMIT 20`).all(c.enabledAtUtc ?? o.now) as any[];
+    // Same key on every paired computer, so the form service sends each alert only once.
+    for (const e of fresh) n += +enqueue(rt, `email:alert:${e.response_id ?? e.id}:${e.case_key}`, alertMail(rt, e, to), o.now);
   }
   if (c.morning && o.handover && sup.length) {
     const h = o.handover, cn = h.counts;
@@ -64,7 +65,7 @@ export function queueBriefingEmails(rt: Runtime, o: { now: string; newForms: num
   }
   if (c.everyForm && to.length && o.newForms > 0 && o.liveRebuilt.includes('daily')) {
     const live = getLive(rt.db, 'daily');
-    const latest = rt.db.prepare('SELECT id, display_id FROM shift_reports ORDER BY received_at_utc DESC, id DESC LIMIT 1').get() as { id: string; display_id: string } | undefined;
+    const latest = rt.db.prepare('SELECT i.response_id id, r.display_id FROM shift_reports r JOIN intake_records i ON i.id = r.intake_id ORDER BY r.received_at_utc DESC, r.id DESC LIMIT 1').get() as { id: string; display_id: string } | undefined;
     if (live && latest) {
       const day = DateTime.fromISO(live.periodStart).toFormat('ccc d LLL yyyy');
       n += +enqueue(rt, `email:form:${latest.id}`, { to, subject: `${site} security briefing — ${day} (updated: new form ${latest.display_id})`, html: live.html, text: textOf(live.html), pdfName: `${site} briefing ${live.periodStart}.pdf` }, o.now);

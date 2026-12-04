@@ -5,7 +5,7 @@ import { handle, type RelayConfig, type RelayStore, type StoredSub } from './cor
 
 export function sqliteStore(file: string): RelayStore & { addPairCode(codeHash: string, label: string, expiresIso: string): void } {
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS submissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, received_at TEXT NOT NULL, answers TEXT NOT NULL, ip_hash TEXT NOT NULL, user_agent TEXT NOT NULL); CREATE INDEX IF NOT EXISTS ix_ip ON submissions(ip_hash, received_at);' + ' CREATE TABLE IF NOT EXISTS app_keys (key_hash TEXT PRIMARY KEY, label TEXT NOT NULL, created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, label TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT); CREATE TABLE IF NOT EXISTS pair_failures (ip_hash TEXT NOT NULL, at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS ix_pf ON pair_failures(ip_hash, at); ');
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS submissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, received_at TEXT NOT NULL, answers TEXT NOT NULL, ip_hash TEXT NOT NULL, user_agent TEXT NOT NULL); CREATE INDEX IF NOT EXISTS ix_ip ON submissions(ip_hash, received_at);' + ' CREATE TABLE IF NOT EXISTS app_keys (key_hash TEXT PRIMARY KEY, label TEXT NOT NULL, created_at TEXT NOT NULL, revoked INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS pair_codes (code_hash TEXT PRIMARY KEY, label TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT); CREATE TABLE IF NOT EXISTS pair_failures (ip_hash TEXT NOT NULL, at TEXT NOT NULL); CREATE INDEX IF NOT EXISTS ix_pf ON pair_failures(ip_hash, at); CREATE TABLE IF NOT EXISTS actions (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS mail_sent (key TEXT PRIMARY KEY, at TEXT NOT NULL, provider_id TEXT);');
   return {
     async insert(s: StoredSub) {
       const ex = db.prepare('SELECT seq FROM submissions WHERE id = ?').get(s.id) as { seq: number } | undefined;
@@ -29,6 +29,14 @@ export function sqliteStore(file: string): RelayStore & { addPairCode(codeHash: 
     async keyValid(keyHash) { return !!db.prepare('SELECT 1 x FROM app_keys WHERE key_hash = ? AND revoked = 0').get(keyHash); },
     async countPairFailuresSince(ipHash, sinceIso) { return Number((db.prepare('SELECT COUNT(*) c FROM pair_failures WHERE ip_hash = ? AND at >= ?').get(ipHash, sinceIso) as { c: number }).c); },
     async notePairFailure(ipHash, nowIso) { db.prepare('INSERT INTO pair_failures (ip_hash, at) VALUES (?,?)').run(ipHash, nowIso); },
+    async addAction(id, at, body) {
+      const ex = db.prepare('SELECT seq FROM actions WHERE id = ?').get(id) as { seq: number } | undefined;
+      if (ex) return { seq: ex.seq, duplicate: true };
+      return { seq: Number(db.prepare('INSERT INTO actions (id, at, body) VALUES (?,?,?)').run(id, at, body).lastInsertRowid), duplicate: false };
+    },
+    async actionsSince(after, limit) { return db.prepare('SELECT seq, id, at, body FROM actions WHERE seq > ? ORDER BY seq LIMIT ?').all(after, limit) as any[]; },
+    async claimMail(key, at) { return Number(db.prepare('INSERT OR IGNORE INTO mail_sent (key, at) VALUES (?,?)').run(key, at).changes) > 0; },
+    async releaseMail(key) { db.prepare('DELETE FROM mail_sent WHERE key = ?').run(key); },
     /** Test/self-host helper: create a pairing code row. */
     addPairCode(codeHash: string, label: string, expiresIso: string) { db.prepare('INSERT INTO pair_codes (code_hash, label, expires_at) VALUES (?,?,?)').run(codeHash, label, expiresIso); },
   };

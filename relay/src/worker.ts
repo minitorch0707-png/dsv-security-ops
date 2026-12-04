@@ -55,6 +55,15 @@ const d1Store = (db: D1): RelayStore => ({
   async keyValid(keyHash) { return !!(await db.prepare('SELECT 1 x FROM app_keys WHERE key_hash = ? AND revoked = 0').bind(keyHash).first()); },
   async countPairFailuresSince(ipHash, sinceIso) { return Number((await db.prepare('SELECT COUNT(*) c FROM pair_failures WHERE ip_hash = ? AND at >= ?').bind(ipHash, sinceIso).first<{ c: number }>())?.c ?? 0); },
   async notePairFailure(ipHash, nowIso) { await db.prepare('INSERT INTO pair_failures (ip_hash, at) VALUES (?,?)').bind(ipHash, nowIso).run(); },
+  async addAction(id, at, body) {
+    const ex = await db.prepare('SELECT seq FROM actions WHERE id = ?').bind(id).first<{ seq: number }>();
+    if (ex) return { seq: ex.seq, duplicate: true };
+    const r = await db.prepare('INSERT INTO actions (id, at, body) VALUES (?,?,?)').bind(id, at, body).run();
+    return { seq: r.meta.last_row_id, duplicate: false };
+  },
+  async actionsSince(after, limit) { return (await db.prepare('SELECT seq, id, at, body FROM actions WHERE seq > ? ORDER BY seq LIMIT ?').bind(after, limit).all<any>()).results; },
+  async claimMail(key, at) { const r = (await db.prepare('INSERT OR IGNORE INTO mail_sent (key, at) VALUES (?,?)').bind(key, at).run()) as any; return (r.meta?.changes ?? 0) > 0; },
+  async releaseMail(key) { await db.prepare('DELETE FROM mail_sent WHERE key = ?').bind(key).run(); },
 });
 
 export default {

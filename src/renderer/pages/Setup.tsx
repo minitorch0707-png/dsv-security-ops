@@ -127,8 +127,8 @@ function EmailCard({ onToast }: { onToast: (m: string) => void }) {
   return (
     <Card title={<>Email <Chip tone={c.enabled ? 'ok' : 'muted'}>{c.enabled ? 'on' : 'off'}</Chip></>}>
       <p className="small">Sent by the form service, not from anyone's personal mailbox. Everything is also here in the app. The form service needs email set up first (see the guide); until then nothing can be sent.</p>
-      {field('to', 'Your email (alerts and weekly summary)', 'name@dsv.com')}
-      {field('supervisorTo', 'Day supervisor (morning handover; leave blank to send it to you)', 'supervisor@dsv.com')}
+      {field('to', 'Deficiency alerts and weekly summary go to (separate several addresses with commas)', 'manager@dsv.com, you@dsv.com')}
+      {field('supervisorTo', 'Morning handover goes to (leave blank to use the addresses above)', 'supervisor@dsv.com')}
       <div className="small" style={{ marginTop: 8 }}>Send:
         {Object.entries(data.kinds as Record<string, string>).map(([k, label]) => (
           <label key={k} style={{ display: 'block' }}><input type="checkbox" checked={!!c[k]} onChange={(e) => save({ [k]: e.target.checked }, 'Saved')} /> {label}</label>
@@ -180,6 +180,11 @@ export function Setup() {
           <p className="small">At the weekly cutoff the final briefing (PDF + HTML) is saved here automatically, so a manager can open or share it without this app.</p>
           <p className="mono small">{s.outputFolder ?? '—'}</p>
           <button className="btn-ghost" onClick={() => api('chooseOutputFolder').then((r) => { if (!r.cancelled) { setToast(`Folder set: ${r.folder}`); reload(); } }).catch((e) => setToast(e.message))}>Choose folder…</button> <button className="btn-ghost" onClick={() => api('openOutputFolder').catch((e) => setToast(e.message))}>Open folder</button>
+        </Card>
+        <Card title="Who uses this computer">
+          <p className="small">Your name is recorded on every follow-up action you take (acknowledge, assign, close) and shown in the follow-up log on every paired computer.</p>
+          <input style={{ width: '100%' }} placeholder="e.g. J. Smith, security supervisor" defaultValue={s.app.operatorName ?? ''} onBlur={(e) => e.target.value.trim() !== (s.app.operatorName ?? '') && save({ operatorName: e.target.value }, 'Name saved')} />
+          <p className="small muted">More than one computer can use the same form: pair each one with its own pairing code (Setup → Connect the guard form). They all collect every form, so the briefings, morning handover and audit folder match, and an item closed on one computer is closed on all of them.</p>
         </Card>
         <EmailCard onToast={setToast} />
         <Card title="Audit folder: every form submitted">

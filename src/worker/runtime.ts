@@ -31,6 +31,8 @@ export type AppConfig = {
   email?: EmailConfig;
   /** Morning handover time (site time, HH:MM). */
   handover?: { time: string };
+  /** Name of the person using this computer, recorded on follow-up actions (e.g. "J. Smith, security supervisor"). */
+  operatorName?: string;
 };
 
 export function defaultAppConfig(env: Env): AppConfig {

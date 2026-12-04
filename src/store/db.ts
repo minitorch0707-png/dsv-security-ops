@@ -229,6 +229,25 @@ CREATE TABLE form_files (
 );
 `,
   },
+  {
+    id: 3,
+    name: 'shared_actions',
+    sql: `
+-- Follow-up actions shared with the other paired computers through the form service.
+-- origin: local (done on this computer) | remote (done on another one).
+-- state: pending (local, not yet sent) | sent | waiting (remote, its item has not arrived here yet) | applied | skipped
+CREATE TABLE shared_actions (
+  id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL,
+  seq INTEGER,
+  body_json TEXT NOT NULL,
+  state TEXT NOT NULL,
+  detail TEXT,
+  created_at_utc TEXT NOT NULL,
+  updated_at_utc TEXT NOT NULL
+);
+`,
+  },
 ];
 
 export function openDb(file: string): DB {

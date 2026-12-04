@@ -1,7 +1,8 @@
 /**
  * Relay core: pure request handler used by the Cloudflare Worker and the Node server.
  *   PUBLIC  (QR target):  GET /f (form), GET /form.js|css, GET /schema.json, POST /api/submit, GET /api/health
- *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>, POST /api/mail (briefing emails; only to allow-listed recipients)
+ *   PRIVATE (needs the feed token):  GET /api/feed?after=<seq>, POST /api/mail (only to allow-listed recipients; each email once),
+ *                                    POST|GET /api/actions (follow-up actions shared between the paired computers)
  * The submission time is the server's receipt time; guards cannot set it.
  */
 import { ALL_QUESTIONS, QUESTIONS, LEGACY_QUESTIONS, formSectionPath, sectionPath, type Question } from '../../src/core/form-schema';
@@ -17,6 +18,12 @@ export interface RelayStore {
   keyValid(keyHash: string): Promise<boolean>;
   countPairFailuresSince(ipHash: string, sinceIso: string): Promise<number>;
   notePairFailure(ipHash: string, nowIso: string): Promise<void>;
+  /** Follow-up actions shared between paired apps (append-only). */
+  addAction(id: string, at: string, body: string): Promise<{ seq: number; duplicate: boolean }>;
+  actionsSince(afterSeq: number, limit: number): Promise<{ seq: number; id: string; at: string; body: string }[]>;
+  /** Claims an email key; false if that email was already sent (or is being sent). */
+  claimMail(key: string, at: string): Promise<boolean>;
+  releaseMail(key: string): Promise<void>;
 }
 /** feedToken: optional break-glass key (Worker secret). relayLabel: shown in the app, e.g. "PILOT — owner's test account" or "DSV Brampton — manager-owned". */
 export type MailMessage = { to: string[]; subject: string; html: string; text: string; attachments: { filename: string; contentBase64: string }[]; idempotencyKey: string };
@@ -137,8 +144,29 @@ export async function handle(req: RelayRequest, store: RelayStore, cfg: RelayCon
       if (blocked.length) return json(403, { error: 'recipient_not_allowed', detail: `Not on the form service's allowed list: ${blocked.join(', ')}` });
       if (typeof m.subject !== 'string' || !m.subject || m.subject.length > 200 || typeof m.html !== 'string' || typeof m.text !== 'string' || typeof m.idempotencyKey !== 'string') return json(400, { error: 'bad request' });
       const attachments = (Array.isArray(m.attachments) ? m.attachments : []).slice(0, 3).map((a) => ({ filename: String(a.filename).replace(/[^\w .()-]/g, '_').slice(0, 100), contentBase64: String(a.contentBase64) }));
-      const r = await cfg.mail.send({ from: cfg.mail.from, to, subject: m.subject, html: m.html, text: m.text, attachments, idempotencyKey: m.idempotencyKey.slice(0, 200) });
-      return json(200, { ok: true, id: r.id });
+      const key = m.idempotencyKey.slice(0, 200);
+      // Two paired computers queue the same emails; only the first one is sent.
+      if (!(await store.claimMail(key, now.toISOString()))) return json(200, { ok: true, duplicate: true });
+      try {
+        const r = await cfg.mail.send({ from: cfg.mail.from, to, subject: m.subject, html: m.html, text: m.text, attachments, idempotencyKey: key });
+        return json(200, { ok: true, id: r.id });
+      } catch (e) { await store.releaseMail(key); throw e; }
+    }
+
+    if (p === '/api/actions' && (req.method === 'POST' || req.method === 'GET')) {
+      if (!(await authorized())) return json(401, { error: 'invalid feed token' }, { 'www-authenticate': 'Bearer' });
+      if (req.method === 'GET') {
+        const after = Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0);
+        const rows = await store.actionsSince(after, 500);
+        return json(200, { items: rows.map((r) => ({ seq: r.seq, id: r.id, at: r.at, action: JSON.parse(r.body) })), nextAfter: rows.length ? rows[rows.length - 1].seq : after, more: rows.length === 500 });
+      }
+      const raw = await req.text();
+      if (raw.length > 16 * 1024) return json(413, { error: 'too large' });
+      let j: { id?: string; action?: unknown };
+      try { j = JSON.parse(raw); } catch { return json(400, { error: 'bad request' }); }
+      if (!j.id || !/^[0-9a-f-]{36}$/i.test(j.id) || !j.action || typeof j.action !== 'object') return json(400, { error: 'bad request' });
+      const r = await store.addAction(j.id.toLowerCase(), now.toISOString(), JSON.stringify(j.action));
+      return json(200, { ok: true, seq: r.seq, duplicate: r.duplicate });
     }
 
     if (req.method === 'GET' && p === '/api/feed') {

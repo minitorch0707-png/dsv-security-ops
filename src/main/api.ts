@@ -31,6 +31,7 @@ import { getJson, setJson } from '../store/state';
 import { formsFolder, saveFormFiles } from '../worker/formFiles';
 import { EMAIL_KINDS, emailConfig, emailStatus, recipients } from '../worker/email';
 import { getHandover } from '../store/handover';
+import { recordLocalAction, syncActions } from '../worker/sharedActions';
 import { APP_VERSION } from '../worker/runtime';
 import { reconcileNotification } from '../adapters/notify/outbox';
 import fs from 'node:fs';
@@ -221,7 +222,13 @@ def('exceptions', 'viewer', (rt, p) => {
 });
 def('exceptionAction', 'manager', (rt, p, user) => {
   const action = oneOf(p.action, ['acknowledge', 'assign', 'progress', 'resolve', 'reopen'] as const);
-  exceptionAction(rt.db, str(p.id, 64), action, user.upn, { owner: p.owner ? str(p.owner, 120) : undefined, dueDate: p.dueDate ? date(p.dueDate) : undefined, note: p.note ? str(p.note, 2000) : undefined, evidence: p.evidence ? str(p.evidence, 500) : undefined });
+  const actor = rt.app.operatorName?.trim() || user.name;
+  const payload = { owner: p.owner ? str(p.owner, 120) : undefined, dueDate: p.dueDate ? date(p.dueDate) : undefined, note: p.note ? str(p.note, 2000) : undefined, evidence: p.evidence ? str(p.evidence, 500) : undefined };
+  const at = new Date().toISOString();
+  exceptionAction(rt.db, str(p.id, 64), action, actor, payload, () => at);
+  // Shared with the other paired computers (sent now; retried on the next sync if offline).
+  recordLocalAction(rt, str(p.id, 64), { action, actor, at, payload });
+  void syncActions(rt).catch(() => undefined);
   return { ok: true };
 });
 def('reviewQueue', 'viewer', (rt) => ({
@@ -276,6 +283,7 @@ def('saveSettings', 'admin', (rt, p, user) => {
   if (p.aiModel !== undefined) { const m = str(p.aiModel, 80); if (!a.ai.approvedModels.includes(m)) throw new Error('Model is not on the approved list'); a.ai.model = m; }
   if (p.formUrl !== undefined) { const u = str(p.formUrl, 500).trim(); if (u && !/^https:\/\/(forms\.office\.com|forms\.microsoft\.com|forms\.cloud\.microsoft)\//i.test(u) && rt.env === 'dsv') throw new Error('Paste the Microsoft Forms link (it starts with https://forms.office.com/ or https://forms.cloud.microsoft/).'); a.intake.formUrl = u; }
   if (p.postLabel !== undefined) a.intake.postLabel = str(p.postLabel, 120);
+  if (p.operatorName !== undefined) a.operatorName = str(p.operatorName, 80).trim();
   if (p.exportTimeZone !== undefined) { const z = str(p.exportTimeZone, 60); if (!DateTime.local().setZone(z).isValid) throw new Error('Unknown time zone'); a.forms.exportTimeZone = z; }
   if (p.lanPreview !== undefined) { if (rt.env !== 'demo') throw new Error('LAN preview is a demo-only development option'); a.intake.lanPreview = !!p.lanPreview; }
   rt.saveApp(a, user.upn);

@@ -14,6 +14,7 @@ import { APP_VERSION, type Runtime } from './runtime';
 import { saveFormFiles, type FormFilesResult } from './formFiles';
 import { queueBriefingEmails, sendQueuedEmails } from './email';
 import { writeFollowupLog } from './followupLog';
+import { syncActions, type ActionSyncResult } from './sharedActions';
 import { maybeBuildHandover } from '../store/handover';
 
 export type SyncOutcome = { ok: boolean; source: string; ingested: number; duplicates: number; errors: string[] };
@@ -88,7 +89,7 @@ export async function saveFinalFiles(rt: Runtime, summaryId: string, revision: n
 
 export type CycleReport = {
   startedUtc: string; finishedUtc: string; sync: SyncOutcome; coverage: { created: number; resolved: number }; reminders: number;
-  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult; handover?: string | null; email?: { queued: number; sent: number; failed: number; skipped: string | null };
+  dispatch: Awaited<ReturnType<typeof dispatchOutbox>>; publications: { periodStart: string; result: PublishResult['status']; revision?: number }[]; recovery: string; liveRebuilt?: string[]; formFiles?: FormFilesResult; handover?: string | null; actions?: ActionSyncResult; email?: { queued: number; sent: number; failed: number; skipped: string | null };
 };
 
 /**
@@ -118,6 +119,9 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
   const recovery = prevHb && Date.parse(started) - Date.parse(prevHb.atUtc) > 2 * rt.app.sync.intervalMinutes * 60_000 ? `Recovered after ${Math.round((Date.parse(started) - Date.parse(prevHb.atUtc)) / 60000)} min without a heartbeat; catching up.` : 'normal';
 
   const sync = await runSync(rt, now);
+  // Follow-up actions done on the other paired computers (and this one's, sent to them).
+  let actions: ActionSyncResult | undefined;
+  try { actions = await syncActions(rt, { now }); } catch (e) { audit(rt.db, now(), 'worker', 'actions_sync_failed', 'actions', 'shared', { error: (e as Error).message }); }
   const today = DateTime.fromISO(started).setZone(rt.site.timeZone).toISODate()!;
   const lookbackStart = addDays(weekStartFor(today, rt.site.schedule.weekStartsOn), -7 * rt.site.schedule.catchUpWeeks);
   const coverage = evaluateCoverageExceptions(rt.db, rt.site, lookbackStart, addDays(today, 1), now);
@@ -178,7 +182,7 @@ async function runCycleOnce(rt: Runtime, opts: { now?: () => string; holder?: st
     recovery,
   };
   setHeartbeat(rt.db, hb);
-  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles, email, handover: handover?.date ?? null };
+  return { startedUtc: started, finishedUtc: finished, sync, coverage, reminders, dispatch, publications, recovery, liveRebuilt, formFiles, email, handover: handover?.date ?? null, actions };
 }
 
 export type Health = {
