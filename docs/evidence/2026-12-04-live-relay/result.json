@@ -1,0 +1,31 @@
+{
+  "relay": "https://dsv-shift-form-ci.dsvpilot-46f8.workers.dev",
+  "label": "CI TEST relay — synthetic data only",
+  "codeReuse": "page.evaluate: Error: Error invoking remote method 'dsv:api': Error: That pairing code was already used. Ask for a new one.",
+  "record": "DSV-BRA-20261204-02",
+  "check": {
+    "guard": "CI Robot (TEST SUBMISSION)",
+    "shift": "weekday_afternoon",
+    "date": "2026-12-04",
+    "siteGates": "issue_found",
+    "transport": "hosted-form",
+    "identity": "self_reported",
+    "submittedUtc": "2026-12-04T05:03:10.039Z",
+    "submittedSource": "relay_receipt",
+    "deltaSec": 0
+  },
+  "ask": {
+    "answer": "I found 1 matching record(s) out of 1:\n[DSV-BRA-20261204-02] 2026-12-04 weekday_afternoon (needs_review) by CI Robot (TEST SUBMISSION) — issues on: Designated site gates — Gate 2 arm sticks (CI test).",
+    "sources": [
+      {
+        "displayId": "DSV-BRA-20261204-02",
+        "id": "bd0f1974-9311-494b-a062-ed4ab74e301f"
+      }
+    ],
+    "mode": "deterministic",
+    "established": true,
+    "fallbackReason": "Ollama unavailable (fetch failed); showing the matching records.",
+    "considered": 1
+  },
+  "arrivedAfterSec": 303
+}

@@ -21,15 +21,18 @@ cd relay
 npx wrangler login
 npx wrangler d1 create dsv-shift-form          # copy the printed database_id into wrangler.toml
 npx wrangler d1 execute dsv-shift-form --remote --file schema.sql
-openssl rand -hex 32                           # this is the FEED KEY — keep it private
-npx wrangler secret put FEED_TOKEN             # paste the key when asked
+# edit RELAY_LABEL in wrangler.toml (shown in the app next to the connected form)
 npx wrangler deploy                            # prints https://dsv-shift-form.<you>.workers.dev
+cd .. && npm run relay:pair-code -- --minutes 60 --label "Manager PC"   # single-use code, printed only to you
 ```
 
-Then in the desktop app: Setup → Hosted form → paste the Worker URL and the feed key → **Test connection**.
-The QR for `<worker-url>/f` appears immediately (Open form / Copy link / Print QR).
-The feed key is stored in the operating system's encrypted storage and is never written to the repo,
-the config, or the database. To rotate it: `wrangler secret put FEED_TOKEN` again, then paste the new key in the app.
+Then in the desktop app: Setup → Hosted form → paste the Worker URL and the pairing code → **Pair this computer**.
+The app generates its own key, stores it in the operating system's encrypted storage, and sends the relay
+only its SHA-256; the code stops working once used (or when it expires; max 24 h). Failed pairing attempts
+are rate-limited per IP. Revoke every paired computer with `npm run relay:pair-code -- --revoke-all`, then re-pair.
+
+*Optional legacy:* a master `FEED_TOKEN` secret (`npx wrangler secret put FEED_TOKEN`) is still accepted
+by the feed and can be entered under "Use a feed key instead".
 
 ## Self-hosting without Cloudflare
 

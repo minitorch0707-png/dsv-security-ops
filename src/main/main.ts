@@ -14,8 +14,11 @@ if (BACKGROUND) runBackground(); else bootDesktop();
 
 /** Secure feed-key storage: encrypted with the OS (DPAPI / Keychain) and kept outside the database. */
 function tokenStore() {
+  // Linux is only used for automated tests: allow Electron's plain-text backend there when explicitly requested.
+  if (process.platform === 'linux' && process.env.DSV_ALLOW_PLAINTEXT_KEYSTORE === '1') (safeStorage as any).setUsePlainTextEncryption?.(true);
   const file = () => path.join(process.env.DSV_OPS_DATA_DIR ?? app.getPath('userData'), 'relay.key');
   return {
+    available: () => safeStorage.isEncryptionAvailable(),
     get(): string | null {
       try { const b = fs.readFileSync(file()); return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : null; } catch { return null; }
     },
@@ -151,6 +154,7 @@ function bootDesktop() {
       resetAndRelaunch(r) { resetArchive(r); app.relaunch(); app.exit(0); },
       setRelayToken: (t) => ts.set(t),
       hasRelayToken: () => !!ts.get(),
+      canStoreSecrets: () => ts.available(),
       copyText: (t) => clipboard.writeText(t),
       async pickFolder() { const r = await dialog.showOpenDialog(win!, { properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? null : r.filePaths[0]; },
       async openPath(p) { await shell.openPath(p); },

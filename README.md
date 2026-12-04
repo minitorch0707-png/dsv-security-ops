@@ -8,7 +8,7 @@ Guards scan a QR code, fill in a phone-friendly checklist (the 11 checks, shift,
 - *Ask about reports* chat (read-only, grounded in saved records, clickable source IDs) and *Export archive* (complete JSON incl. original submissions and corrections).
 - Microsoft Forms Excel import remains as an advanced fallback only ([docs/FORM_SETUP.md](docs/FORM_SETUP.md)).
 
-Docs: [QUICK_GUIDE](docs/QUICK_GUIDE.md) · [relay deploy](relay/README.md) · [Ollama](docs/OLLAMA.md) · [Security](docs/SECURITY.md) · **[STATUS — what is and is not proven](docs/STATUS.md)**
+Docs: **[HANDOFF (one page)](docs/HANDOFF.md)** · [QUICK_GUIDE](docs/QUICK_GUIDE.md) · [relay deploy](relay/README.md) · [Ollama](docs/OLLAMA.md) · [Security](docs/SECURITY.md) · **[STATUS — what is and is not proven](docs/STATUS.md)**
 
 ## Develop
 ```bash

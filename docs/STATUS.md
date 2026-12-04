@@ -1,19 +1,33 @@
 # Verification status
 
-What was actually run, and where. Anything not marked PASS has **not** been proven. Nothing below involved a real phone or a person at a Windows PC.
+What was actually run, and where. Anything not marked PASS has **not** been proven. "CI runner" means a GitHub-hosted virtual machine, not a person's computer.
 
-| Item | Status | Evidence |
+## Passed
+| Item | Where | Evidence |
 |---|---|---|
-| Unit/integration tests (70): relay privacy/validation/idempotency/rate limit, relay→app sync, live briefings, final weekly + catch-up, chat grounding/fallback/read-only, archive export, background generators | PASS (Linux, CI) | `npm test`, `ci` workflow |
-| Electron E2E (Linux/xvfb): empty start → connect → QR (Open form/Copy link/Print QR) → **phone-viewport submission on the hosted form** → automatic sync → live daily + week-to-date → Ask with sources + honest unknown | PASS (Linux, CI) | `test/e2e/desktop.e2e.mjs` |
-| **Windows x64 installer** built and silently installed on a real `windows-latest` runner | PASS (CI runner) | `windows-verify` workflow |
-| Windows **Task Scheduler** job created by the app; the real scheduler launched the installed exe with **no app window** and it ingested 2 HTTP submissions from the relay (task Last Result 0) | PASS (CI runner) | same run |
-| Windows **catch-up**: submissions arrived while nothing ran; a fresh process (simulated clock after the weekly cutoff, test-only switch) ingested them, published the final weekly(s) and saved **HTML + PDF** | PASS (CI runner; the clock was simulated, not a real reboot or real week) | same run, evidence artifact |
-| Mac arm64 DMG/zip built on a real macOS runner; built app run headless against a local relay (ingested, live briefings built); LaunchAgent install/remove worked | PASS (CI runner) | `mac-verify` workflow |
-| **Relay deployed to Cloudflare**, working public form URL + QR | **NOT DONE** | No Cloudflare account/credentials here. Deploy per `relay/README.md` (the Worker/D1 host code is written but only the Node host of the same handler was run). |
-| **Real phone** scan + submit | **NOT DONE** | Needs the deployed form. Phone-sized browser emulation only. |
-| Windows test on a person's PC / VM including real reboot | **NOT DONE** | CI runner only; "restart" = new process. Task runs only while the user is logged on. |
-| Microsoft Forms demo (Anyone can respond) + QR/duplication link | **NOT DONE** | Needed a signed-in Microsoft Forms browser session, which was not provided. |
-| Real local Ollama narration / chat | **NOT DONE** | No Ollama here. Template fallback and chat fallback are tested; run Setup → Local AI → Test now. |
-| Code signing / notarization | NOT DONE | Windows SmartScreen and macOS Gatekeeper warnings. Mac needs `xattr -cr` + ad-hoc `codesign` (see release notes). |
-| Windows PDF through the real exe | PASS (CI runner) | evidence PDFs |
+| Unit/integration tests (71): relay privacy, validation, idempotency, rate limit, pairing; relay→app sync; live briefings; final weekly + catch-up; chat grounding/fallback/read-only; archive export | Linux (CI) | `npm test`, `ci` workflow |
+| Electron E2E: empty start → connect → QR (Open form/Copy link/Print QR) → phone-viewport submission → automatic sync → live daily + week-to-date → Ask with sources + honest "not in the records" | Linux (CI) | `test/e2e/desktop.e2e.mjs` |
+| **Relay deployed on Cloudflare** (pilot + separate CI relay); form 200, feed 401 without/with a wrong key, no listing route, bad pairing code refused, label shown | Cloudflare (real) | `https://dsv-shift-form.dsvpilot-46f8.workers.dev/f` |
+| **Full chain against the real Cloudflare relay:** pairing code → app paired (code refused on reuse) → phone-viewport submission on the hosted form → **arrived by the app's own 5-min schedule (301 s), no Import/Sync click** → shift, gate issue, source `hosted-form`, self-reported name and server receipt time (Δ 0 s) all matched → live briefings → Ask cited the record ID | Linux Electron + real Cloudflare CI relay | [`docs/evidence/2026-12-04-live-relay/`](evidence/2026-12-04-live-relay/) |
+| Windows x64 installer built and silently installed | Windows (CI runner) | `windows-verify` workflow |
+| Windows **Task Scheduler** job created by the app; scheduler launched the installed exe with **no window**, ingested relay submissions (Last Result 0) | Windows (CI runner) | same run, `windows-test-evidence.zip` in the release |
+| Windows **catch-up**: submissions while nothing ran; fresh process after the cutoff (simulated clock, test-only switch) ingested them and saved final weekly **HTML + PDF** | Windows (CI runner) | same |
+| Mac arm64 DMG/zip built; built app run headless against a relay (ingested, live briefings); LaunchAgent install/remove | macOS (CI runner) | `mac-verify` workflow |
+| Installers in a release built from one commit, with SHA-256 sums | GitHub | Releases → `SHA256SUMS.txt` (`publish-release` workflow checks both runs passed on the same commit) |
+
+## Needs a live check (not yet done)
+| Item | Who / where | How |
+|---|---|---|
+| **Real phone** scan + submit on the pilot form | owner, phone | scan the pilot QR, name `… (TEST SUBMISSION)` |
+| **Mac app on the owner's Mac**: install the DMG, pair, see the phone test arrive with no clicks, open record / daily / week-to-date | owner, Mac | [HANDOFF.md](HANDOFF.md) |
+| **Real local Ollama** narration + chat (model name, connection, last successful run) | owner, Mac | Setup → Local AI → Download approved model → **Test now**; then Ask. Ollama could not be run in the build environment; template/fallback paths are tested |
+| Windows: phone submission arriving **with the window closed** on a real PC | person at a Windows PC/VM | install, pair, Background job → Install, close the window, submit from a phone, check within 5–10 min |
+| Windows: **real restart** catch-up (CI only started a new process) | Windows PC/VM | submit while the PC is off/logged out; log in; it catches up within 5 min |
+| Windows: Ollama reachable from the background job (runs as the logged-in user) | Windows PC/VM | Ollama running, window closed, check "Wording last run" |
+| Windows: **upgrade in place keeps data** (install v0.3.1 over an older version) | Windows PC/VM | records, pairing and settings survive |
+| Final weekly PDF at the real cutoff (not a simulated clock) | either | leave it running over a cutoff |
+| Microsoft Forms demo | — | not done: no signed-in Microsoft Forms session was available. Not needed for the core chain |
+
+## Not done by design
+- **Code signing / notarization:** none. Windows SmartScreen and macOS Gatekeeper warn on first open (see HANDOFF.md).
+- **No cloud model** is ever used; the Claude API is not used by the app.

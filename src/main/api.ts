@@ -50,6 +50,7 @@ export type HostServices = {
   /** Feed key lives in the OS encrypted store (Electron safeStorage). Never returned to the renderer. */
   setRelayToken(token: string | null): void;
   hasRelayToken(): boolean;
+  canStoreSecrets?(): boolean;
   copyText(text: string): void;
   pickFolder?(): Promise<string | null>;
   openPath?(p: string): Promise<void>;
@@ -285,6 +286,7 @@ def('relayPair', 'admin', async (rt, p, user, host) => {
   if (!code) throw new Error('Enter the pairing code.');
   const n = Number((rt.db.prepare('SELECT COUNT(*) c FROM intake_records').get() as Row).c);
   if (n > 0 && rt.app.relay.baseUrl && normalizeBaseUrl(rt.app.relay.baseUrl) !== base) throw new Error(`This archive already holds ${n} record(s) from ${rt.app.relay.label ?? rt.app.relay.baseUrl}. To keep pilot and live records apart: Export archive, then Setup → Clear all records, then pair the new form.`);
+  if (host.canStoreSecrets && !host.canStoreSecrets()) throw new Error('This computer has no secure key storage available, so it cannot be paired. (On macOS and Windows this is always available; check that you are logged in normally.)');
   const r = await pairRelay({ baseUrl: base, code, label: `${os.hostname()} (${process.platform})` });
   const t = await testRelay({ baseUrl: base, token: r.key });
   if (!t.ok) throw new Error('Paired, but the feed test failed: ' + t.steps.map((s) => s.detail).join('; '));
