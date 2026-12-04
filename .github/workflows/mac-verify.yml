@@ -24,6 +24,7 @@ jobs:
       - name: Checksums
         run: cd release && shasum -a 256 *.dmg *.zip | tee SHA256SUMS-mac.txt
       - name: Headless run of the built app against a local relay
+        timeout-minutes: 8
         run: |
           APP="release/mac-arm64/DSV Security Operations.app"
           xattr -cr "$APP"; codesign --force --deep --sign - "$APP"
@@ -37,8 +38,10 @@ jobs:
           node submit.mjs
           export DSV_RELAY_TOKEN="$FEED_TOKEN"
           "$APP/Contents/MacOS/DSV Security Operations" --configure-relay=http://127.0.0.1:4791 --confirm-shift-times --background --once | tee mac-run.txt
+          test "${PIPESTATUS[0]}" = 0
           cat "$HOME/Library/Application Support/DSV Security Operations/environments/dsv/last-background-run.json" || find "$HOME/Library/Application Support" -name last-background-run.json -exec cat {} \;
       - name: LaunchAgent install (informational)
+        timeout-minutes: 8
         continue-on-error: true
         run: |
           APP="release/mac-arm64/DSV Security Operations.app"

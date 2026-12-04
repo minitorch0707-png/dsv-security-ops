@@ -1,22 +1,25 @@
 # DSV Security Operations (standalone)
 
-A desktop app (Mac and Windows) for the DSV Road, Brampton security team. Guards scan a QR code and fill in a **Microsoft Form**; the manager downloads the responses from Forms, clicks **Import Forms Responses**, and creates a **one-page weekly PDF briefing** (local Ollama writes the wording; facts, counts and links are computed deterministically).
+Guards scan a QR code, fill in a phone-friendly checklist (the 11 checks, shift, issue and follow-up fields) and submit. The response reaches the desktop app automatically, and **daily** and **week-to-date** briefings appear and update on their own. A **final weekly briefing + PDF** is saved at the configured cutoff (caught up after downtime). Wording is by local Ollama when available, otherwise a template; facts, counts and links are always computed by code.
 
-No Microsoft sign-in, SharePoint, Power Automate or worker service. Data stays on the computer.
+- The form and its **private authenticated response feed** are a tiny Cloudflare Worker + D1 database you deploy yourself ([relay/README.md](relay/README.md)) — no DSV IT, no Microsoft tenant.
+- The desktop app (Windows x64 installer, Mac arm64) pulls the feed, keeps the archive on the computer, shows where each record came from, the last successful sync, the next scheduled run, and clear reasons for any empty or failed state.
+- Optional background job (Windows Task Scheduler / macOS LaunchAgent) keeps collecting and briefing with the app window closed.
+- *Ask about reports* chat (read-only, grounded in saved records, clickable source IDs) and *Export archive* (complete JSON incl. original submissions and corrections).
+- Microsoft Forms Excel import remains as an advanced fallback only ([docs/FORM_SETUP.md](docs/FORM_SETUP.md)).
 
-- Guide for the manager: [docs/QUICK_GUIDE.md](docs/QUICK_GUIDE.md)
-- Build the Microsoft Form: [docs/FORM_SETUP.md](docs/FORM_SETUP.md)
-- Local AI: [docs/OLLAMA.md](docs/OLLAMA.md) · Security: [docs/SECURITY.md](docs/SECURITY.md)
-- Verification status (what is and is not proven): [docs/STATUS.md](docs/STATUS.md)
+Docs: [QUICK_GUIDE](docs/QUICK_GUIDE.md) · [relay deploy](relay/README.md) · [Ollama](docs/OLLAMA.md) · [Security](docs/SECURITY.md) · **[STATUS — what is and is not proven](docs/STATUS.md)**
 
 ## Develop
 ```bash
 npm ci
-npm test            # unit tests
-npm start           # builds and opens the app (live archive, starts empty)
-npm run dist:mac    # on a Mac: builds the .dmg and .zip in release/
-npm run dist:win    # on Windows: builds the installer and portable .exe in release/
-npm run sample:forms   # writes samples/forms-export-SAMPLE.xlsx (a labelled sample, not a real Forms export)
-npm run bench:ollama   # real-model benchmark (needs Ollama + qwen3:4b)
+npm test                # unit + relay + relay→app integration tests
+npm start               # builds and opens the app (live archive, starts empty)
+npm run relay:node      # run the form + feed locally (FEED_TOKEN=... PORT=4791)
+npm run e2e             # Electron E2E: phone viewport → local relay → live briefings → chat
+npm run dist:win        # Windows installer (build on Windows or via the windows-verify workflow)
+npm run dist:mac        # on a Mac
 ```
-`npm start -- --env=demo` opens a separate synthetic demo database for developers only.
+Headless/admin switches on the app executable: `--background --once` (one sync+briefing cycle, no window), `--configure-relay=<url>`, `--confirm-shift-times`, `--install-background`, `--remove-background`, `--background-status`.
+
+Real reports, credentials and databases are never committed (`scripts/data-guard.mjs` enforces this in CI). The feed key lives only in the OS secure store / Worker secret.

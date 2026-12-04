@@ -8,7 +8,8 @@ import { runCycle } from '../worker/jobs';
 import { backgroundService } from './background';
 import { checkBaseUrl, normalizeBaseUrl } from '../adapters/relay/feed';
 
-const BACKGROUND = process.argv.includes('--background');
+const HEADLESS_FLAGS = ['--background', '--once', '--install-background', '--remove-background', '--background-status', '--confirm-shift-times'];
+const BACKGROUND = process.argv.some((a) => HEADLESS_FLAGS.includes(a) || a.startsWith('--configure-relay'));
 if (BACKGROUND) runBackground(); else bootDesktop();
 
 /** Secure feed-key storage: encrypted with the OS (DPAPI / Keychain) and kept outside the database. */
@@ -57,15 +58,17 @@ function runBackground() {
       if (fromStore && !process.env.DSV_RELAY_TOKEN) rt.relayToken = () => fromStore;
       rt.pdf = pdfFromHtml;
       const bg = backgroundService(process.execPath);
+      // Windows GUI-subsystem executables have no console, so every result is also appended to a log file in the data folder.
+      const emit = (o: unknown) => { const line = JSON.stringify(o); console.log(line); fs.appendFileSync(path.join(rt.dir, 'headless-log.jsonl'), line + '\n'); };
       const url = flag('--configure-relay');
-      if (url) { const a = structuredClone(rt.app); a.relay.baseUrl = checkBaseUrl(normalizeBaseUrl(url)); a.sync.source = 'relay'; rt.saveApp(a, 'cli'); console.log(JSON.stringify({ configured: a.relay.baseUrl })); }
+      if (url) { const a = structuredClone(rt.app); a.relay.baseUrl = checkBaseUrl(normalizeBaseUrl(url)); a.sync.source = 'relay'; rt.saveApp(a, 'cli'); emit({ configured: a.relay.baseUrl }); }
       if (process.argv.includes('--confirm-shift-times')) {
         const site = structuredClone(rt.site); const cur = site.roster[site.roster.length - 1];
-        cur.exampleTimes = false; cur.version = cur.version.replace(/-EXAMPLE$/, '') + '-CONFIRMED'; rt.saveSite(site, 'cli'); console.log(JSON.stringify({ shiftTimesConfirmed: true }));
+        cur.exampleTimes = false; cur.version = cur.version.replace(/-EXAMPLE$/, '') + '-CONFIRMED'; rt.saveSite(site, 'cli'); emit({ shiftTimesConfirmed: true });
       }
-      if (process.argv.includes('--install-background')) console.log(JSON.stringify(await bg.install()));
-      if (process.argv.includes('--remove-background')) console.log(JSON.stringify(await bg.remove()));
-      if (process.argv.includes('--background-status')) console.log(JSON.stringify(await bg.status()));
+      if (process.argv.includes('--install-background')) emit({ install: await bg.install() });
+      if (process.argv.includes('--remove-background')) emit({ remove: await bg.remove() });
+      if (process.argv.includes('--background-status')) emit({ status: await bg.status() });
       if (process.argv.includes('--once')) {
         const testNow = process.env.DSV_ALLOW_TEST_CLOCK === '1' && process.env.DSV_TEST_NOW ? process.env.DSV_TEST_NOW : null;
         const r = await runCycle(rt, { holder: `background:${process.pid}`, ...(testNow ? { now: () => testNow } : {}) });
@@ -74,11 +77,11 @@ function runBackground() {
         const summary = { atUtc: new Date().toISOString(), pid: process.pid, windowOpen: false, sync: r.sync, publications: r.publications, liveRebuilt: r.liveRebuilt, recovery: r.recovery,
           records: count('SELECT COUNT(*) c FROM intake_records'), publicationsStored: count('SELECT COUNT(*) c FROM publications'), savedFiles: fs.existsSync(briefDir) ? fs.readdirSync(briefDir) : [] };
         fs.writeFileSync(path.join(rt.dir, 'last-background-run.json'), JSON.stringify(summary, null, 2));
-        console.log(JSON.stringify({ background: true, ...summary }));
+        emit({ background: true, ...summary });
         if (!r.sync.ok) code = 2;
       }
       rt.close();
-    } catch (e) { console.error('background run failed:', (e as Error).message); code = 1; }
+    } catch (e) { console.error('background run failed:', (e as Error).message); try { fs.appendFileSync(path.join(process.env.DSV_OPS_DATA_DIR ?? '.', 'headless-log.jsonl'), JSON.stringify({ error: (e as Error).message }) + '\n'); } catch { /* ignore */ } code = 1; }
     app.exit(code);
   });
 }

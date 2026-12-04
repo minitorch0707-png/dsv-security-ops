@@ -54,12 +54,18 @@ jobs:
             const r=await fetch(base+'/api/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({submissionId:crypto.randomUUID(),answers:a})}); console.log('submit',i+1,r.status,await r.text()); }
           '@ | Set-Content -Encoding utf8 submit.mjs
       - name: Configure the installed app (admin switches) and register the background job with Task Scheduler
+        timeout-minutes: 8
         run: |
           $env:DSV_RELAY_TOKEN=$env:FEED_TOKEN
-          & $env:EXE --configure-relay=http://127.0.0.1:4791 --confirm-shift-times --install-background --background-status | Tee-Object -FilePath admin.out.txt
-          Start-Sleep 2; Get-Content admin.out.txt
+          $p = Start-Process -FilePath $env:EXE -ArgumentList '--configure-relay=http://127.0.0.1:4791','--confirm-shift-times','--install-background','--background-status' -Wait -PassThru
+          "exit code: $($p.ExitCode)"
+          $log = Get-ChildItem "$env:APPDATA" -Recurse -Filter headless-log.jsonl -ErrorAction SilentlyContinue | Select-Object -First 1
+          Get-Content $log.FullName | Tee-Object -FilePath admin.out.txt
+          "ADMIN_DIR=$($log.DirectoryName)" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          if ($p.ExitCode -ne 0) { throw 'admin switches failed' }
           schtasks /Query /TN "DSV Shift Briefings" /V /FO LIST | Tee-Object task-query.txt
       - name: "Scenario 1: window closed; two real HTTP submissions; the Task Scheduler runs the installed app"
+        timeout-minutes: 8
         run: |
           if (Get-Process -Name 'DSV Security Operations' -ErrorAction SilentlyContinue) { throw 'app window/process is running' }
           node submit.mjs 2 S1
@@ -75,6 +81,7 @@ jobs:
           if (-not $ok) { throw 'scheduled task did not ingest the submissions' }
           if (-not $j.sync.ok -or $j.records -ne 2 -or -not ($j.liveRebuilt -contains 'daily')) { throw 'sync/live briefing result unexpected' }
       - name: "Scenario 2: downtime backlog + restart catch-up (fresh process after the weekly cutoff) produces the final weekly HTML + PDF"
+        timeout-minutes: 8
         run: |
           schtasks /Change /TN "DSV Shift Briefings" /DISABLE
           node submit.mjs 3 S2          # arrives while nothing is running
@@ -84,8 +91,10 @@ jobs:
           # simulated "now": the Monday after this week's cutoff (clock injection is test-only and refused unless DSV_ALLOW_TEST_CLOCK=1)
           $d = (Get-Date).ToUniversalTime().Date; while ($d.DayOfWeek -ne 'Monday') { $d = $d.AddDays(1) }; $d = $d.AddDays(7).AddHours(20)
           $env:DSV_TEST_NOW = $d.ToString("yyyy-MM-ddTHH:mm:ssZ")
-          & $env:EXE --background --once | Tee-Object scenario2.out.txt
-          "exit code: $LASTEXITCODE"
+          $p = Start-Process -FilePath $env:EXE -ArgumentList '--background','--once' -Wait -PassThru
+          "exit code: $($p.ExitCode)"
+          Get-Content "$env:DATA_DIR\headless-log.jsonl" -Tail 1 | Tee-Object scenario2.out.txt
+          if ($p.ExitCode -ne 0) { throw 'background run failed' }
           $j = Get-Content "$env:DATA_DIR\last-background-run.json" -Raw | ConvertFrom-Json
           $j | ConvertTo-Json -Depth 6
           if ($j.records -ne 5) { throw "expected 5 records after catch-up, got $($j.records)" }
@@ -97,7 +106,7 @@ jobs:
         if: always()
         run: |
           [Environment]::SetEnvironmentVariable('DSV_RELAY_TOKEN', $null, 'User')
-          & $env:EXE --remove-background
+          Start-Process -FilePath $env:EXE -ArgumentList '--remove-background' -Wait
       - name: Archive-safe evidence
         if: always()
         run: |
