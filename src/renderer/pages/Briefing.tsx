@@ -72,8 +72,8 @@ export function Briefing({ tab: initial }: { tab?: string }) {
         <Card title={<>{BRIEFING_KIND_LABEL[tab]} <span className="muted">· {period}</span>{tab === 'final' && <> <span className="muted">· revision {b.revision}</span> <Chip tone={b.state === 'published' ? 'ok' : 'warn'}>{b.state === 'published' ? 'Final' : b.state.replace(/_/g, ' ')}</Chip></>}{tab !== 'final' && <> <Chip tone="info">updates automatically</Chip></>}</>}
           actions={<>{wording}<button className="btn-ghost" onClick={exportPdf} disabled={busy}>Export PDF</button></>}>
           {b.highlights ? <BriefBullets highlights={b.highlights} /> : <p className="muted">This briefing was made by an older version; open the full briefing below.</p>}
-          {b.coverage && <p><strong>{b.coverage.submitted} of {b.coverage.expected} shift reports received.</strong> {b.coverage.missing} missing{b.coverage.due ? ` · ${b.coverage.due} still due` : ''}.</p>}
-          {tab === 'final' && b.coverage && <CoverageRow c={b.coverage} />}
+          {tab === 'daily' && b.coverage && <p><strong>{b.coverage.submitted} of {b.coverage.expected} shift reports received.</strong> {b.coverage.missing} missing{b.coverage.due ? ` · ${b.coverage.due} still due` : ''}.</p>}
+          {tab !== 'daily' && b.coverage && <CoverageRow c={b.coverage} />}
           <div className="brief-more">
             <a href="#/issues">Issues needing attention ({data.openIssues}) →</a>
             <a href={`#/archive/week/${b.periodStart}`}>Shift records for this period →</a>
