@@ -29,7 +29,7 @@ describe('relay → app: automatic sync, live briefings, final weekly, catch-up'
     process.env.DSV_OPS_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'rsapp-'));
     process.env.DSV_RELAY_TOKEN = TOKEN;
     const rt = openRuntime('dsv');
-    const app = structuredClone(rt.app); app.relay.baseUrl = base; rt.saveApp(app, 't');
+    const app = structuredClone(rt.app); app.relay.baseUrl = base; app.ai.enabled = false; rt.saveApp(app, 't');
     const site = structuredClone(rt.site); site.roster.forEach((r) => (r.exampleTimes = false)); rt.saveSite(site, 't');
 
     const t0 = '2026-12-01T21:00:00Z';

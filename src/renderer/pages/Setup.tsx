@@ -196,7 +196,7 @@ export function Setup() {
       </div>
 
       <details className="advanced"><summary className="small">Advanced: shifts used to spot a missing form</summary>
-        <p className="small muted">Nothing to set up. Each shift's checklist is due by the end of that shift (plus a 1-hour grace period). This list is only used to say which shift did not hand in a form.</p>
+        <p className="small muted">Nothing to set up. Each shift's checklist is due by the end of that shift. This list is only used to say which shift did not hand in a form.</p>
         <table className="tbl"><thead><tr><th>Shift</th><th>Starts (local)</th><th>Length</th><th>Days</th></tr></thead><tbody>
           {r.shifts.map((x: any) => <tr key={x.type}><td>{SHIFT_LABEL[x.type]}</td><td>{x.start}</td><td>{x.durationMinutes / 60} h</td><td>{x.startWeekdays.map((d: number) => WD[d]).join(', ')}</td></tr>)}
         </tbody></table>

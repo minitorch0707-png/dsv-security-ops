@@ -126,7 +126,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
       overrides: [],
     },
   ],
-  grace: { earlyAllowanceMinutes: 60, dueAfterStartMinutes: 60, dueAfterEndMinutes: 60, reviewIfLaterThanHours: 72, reviewIfEarlierThanHours: 12 },
+  grace: { earlyAllowanceMinutes: 60, dueAfterStartMinutes: 60, reviewIfLaterThanHours: 72, reviewIfEarlierThanHours: 12 },
   alerts: {
     rulesVersion: 'rules-1',
     urgentChecks: ['exterior_lighting', 'cctv'],
