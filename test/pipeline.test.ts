@@ -66,7 +66,7 @@ describe('ingest', () => {
   it('late after-midnight report keeps its scheduled shift and week', () => {
     const db = fresh();
     const s = findSlotsByStart(cfg, '2026-11-29', 'weekday_overnight')[0]; // Sun 23:00 → Monday 11-30
-    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: 600 })); // 09:00 local Monday, after the shift ended + 1 h
+    const r = ingest(db, cfg, startChecklist(s, { minutesAfterStart: s.realDurationMinutes + 1 })); // one minute after the shift ended
     const row = q(db, 'SELECT * FROM shift_reports WHERE id = ?', r.reportId)[0];
     expect(row.service_date).toBe('2026-11-30');
     expect(row.week_start).toBe('2026-11-30');
