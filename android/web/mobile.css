@@ -1,0 +1,17 @@
+@media (max-width: 700px) {
+  .shell { display: block; }
+  .side { position: static; width: 100%; height: auto; }
+  .side .brand { padding: 10px 12px; }
+  .side nav { display: flex; flex-direction: row; flex-wrap: wrap; padding: 0 6px 6px; gap: 2px; }
+  .side nav a { min-height: 44px; display: flex; align-items: center; padding: 6px 8px; border-left: none; }
+  .side-foot { display: none; }
+  .main { padding: 0 12px 18px; min-width: 0; }
+  .page-h, .topbar, .actions, .card-head, .card-header { flex-wrap: wrap; }
+  .topbar { position: static; }
+  .topbar form, .topbar input { min-width: 0; }
+  .grid-2, .split, .detail-grid { display: block; }
+  .tbl { display: block; overflow-x: auto; }
+  .seg { flex-wrap: wrap; }
+  .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  button, input, select { min-height: 44px; }
+}

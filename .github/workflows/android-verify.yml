@@ -1,0 +1,38 @@
+name: android-verify
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/android-apk']
+    paths: ['android/**', '.github/workflows/android-verify.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            android/package-lock.json
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: npm ci && npm ci --prefix android
+      - run: npm run typecheck && npm test
+      - run: node android/web/build.mjs && gradle -p android :app:assembleDebug
+      - name: Check APK signature and record checksum
+        run: |
+          mkdir -p android-download
+          cp android/app/build/outputs/apk/debug/app-debug.apk android-download/DSV-Security-Operations-Android.apk
+          cd android-download
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose DSV-Security-Operations-Android.apk
+          sha256sum DSV-Security-Operations-Android.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: dsv-android-apk, path: android-download/* }

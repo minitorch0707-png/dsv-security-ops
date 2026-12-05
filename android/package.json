@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "buffer": "6.0.3",
+    "fflate": "0.8.2",
+    "path-browserify": "1.0.1"
+  }
+}
