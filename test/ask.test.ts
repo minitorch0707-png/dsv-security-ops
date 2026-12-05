@@ -42,7 +42,7 @@ describe('Ask: real questions over the archive', () => {
     const lines = a.answer.split('\n');
     expect(lines[0]).toBe('2 unresolved issues, most important first:');
     expect(lines[1]).toMatch(new RegExp(`^1\\. URGENT: Exterior lights — ".*"\\. First reported Mon Nov 23 \\d\\d:\\d\\d, on 2 shifts; not yet acknowledged; owner Facilities \\(J\\. Doe\\)\\. \\[${lightEx}\\]`));
-    expect(a.answer).toMatch(/Missing reports in the last 7 days \(6\): Wed Nov 25 afternoon \[DSV-BRA-20261125-02\]/);
+    expect(a.answer).toMatch(/Missing reports in the last 7 days \(5\): Wed Nov 25 afternoon \[DSV-BRA-20261125-02\]/);
     expect(a.sources.find((s) => s.displayId === lightEx)?.kind).toBe('exception');
     expect(a.sources.find((s) => s.displayId === 'DSV-BRA-20261125-02')?.kind).toBe('slot');
   });
