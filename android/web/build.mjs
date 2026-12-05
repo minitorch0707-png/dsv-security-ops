@@ -37,6 +37,9 @@ await build({
     },
   }],
 });
+const icons = path.join(android, 'app/src/main/res/drawable-nodpi');
+await fs.mkdir(icons, { recursive: true });
+await fs.copyFile(path.join(root, 'build/icon.png'), path.join(icons, 'dsv_launcher.png'));
 await fs.writeFile(path.join(assets, 'index.html'), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self' data: blob:; base-uri 'none'">

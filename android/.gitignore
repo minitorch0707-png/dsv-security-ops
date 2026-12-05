@@ -3,3 +3,4 @@ app/build/
 app/src/main/assets/web/
 node_modules/
 local.properties
+app/src/main/res/drawable-nodpi/dsv_launcher.png
